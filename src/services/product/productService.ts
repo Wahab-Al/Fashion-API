@@ -5,8 +5,18 @@ import { v7 as uuidv7 } from 'uuid'
 
 
 // Get all Products
-export const getAllProductsService = async (): Promise<IProduct[]> => {
-  const [rows] = await pool.execute<RowDataPacket[]>('SELECT * FROM products')
+export const getAllProductsService = async (search = ''): Promise<IProduct[]> => {
+  const normalizedSearch = search.trim()
+  const [rows] = normalizedSearch
+    ? await pool.execute<RowDataPacket[]>(
+      `SELECT * FROM products
+       WHERE LOWER(name) LIKE LOWER(?)
+          OR LOWER(description) LIKE LOWER(?)
+          OR LOWER(slug) LIKE LOWER(?)`,
+      [`%${normalizedSearch}%`, `%${normalizedSearch}%`, `%${normalizedSearch}%`]
+    )
+    : await pool.execute<RowDataPacket[]>('SELECT * FROM products')
+
   return rows as IProduct[]
 }
 

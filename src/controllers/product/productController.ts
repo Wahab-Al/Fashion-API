@@ -14,7 +14,9 @@ import {
 // GET /api/products
 export const getAllProducts = async (request: Request, response: Response): Promise<void> => {
   try {
-    const products = await getAllProductsService()
+    const rawSearch = request.query.search
+    const search = typeof rawSearch === 'string' ? rawSearch.trim() : ''
+    const products = await getAllProductsService(search)
     response.status(200).json({ data: products })
   } catch (error: any) {
     response.status(500).json({ error: error.message })
