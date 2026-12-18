@@ -23,16 +23,31 @@ import pc  from 'picocolors'
 const app = express()
 const PORT : number = process.env.PORT ? Number(process.env.PORT) : 5000
 
-// Security
-applySecurityMiddleware(app)
-
-// parsing middleware
-app.use(express.json())
+const configuredOrigins = (process.env.CORS_ORIGINS ?? 'http://localhost:5173')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean)
 
 app.use(cors({
-  origin: 'http://localhost:5173',
+  origin: (origin, callback) => {
+    const isLocalDevelopmentOrigin = process.env.NODE_ENV !== 'production'
+      && /^https?:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin ?? '')
+
+    if (!origin || configuredOrigins.includes(origin) || isLocalDevelopmentOrigin) {
+      callback(null, true)
+      return
+    }
+
+    callback(new Error('Origin is not allowed by CORS'))
+  },
   credentials: true
 }))
+
+// Apply CORS before rate limiting so API errors still include CORS headers.
+app.use(express.json())
+
+// Security and request sanitization
+applySecurityMiddleware(app)
 
 app.use(cookieParser())
 

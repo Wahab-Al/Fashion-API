@@ -1,8 +1,22 @@
-import { Application } from "express";
+import { Application, RequestHandler } from "express";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import xss from 'xss-clean';
 import hpp from "hpp";
+
+const xssMiddleware = xss()
+
+// Express 5 exposes req.query as a getter; xss-clean 0.1.x rewrites it.
+const express5CompatibleXss: RequestHandler = (request, response, next) => {
+  Object.defineProperty(request, 'query', {
+    configurable: true,
+    enumerable: true,
+    writable: true,
+    value: request.query
+  })
+
+  xssMiddleware(request, response, next)
+}
 
 
 /**
@@ -38,7 +52,7 @@ export const applySecurityMiddleware = (app: Application) : void =>{
   app.use('/api/auth', authLimiter)
 
   // XSS input sanitization
-  app.use(xss())
+  app.use(express5CompatibleXss)
 
   // HTTP parameter pollution
   app.use(hpp())

@@ -2,7 +2,9 @@
 
 ## Demo product catalog
 
-Copy `.env.example` to `.env` and set the values for a MySQL database you control before running the API. `DB_HOST`, `DB_NAME`, and `DB_USER` are required; `DB_PASSWORD` must match the MySQL account. Do not commit `.env`.
+For local development, copy `.env.example` to `.env`. The example database credentials are for local development only; never use them in production or commit `.env`.
+
+Start the database from this repository with `docker compose up -d mysql`, then wait until `docker compose ps` reports `healthy`. Compose initializes the database and app user automatically. MySQL is bound to localhost, and the API runs on the host using `DB_HOST=127.0.0.1` and the published `DB_PORT`.
 
 The demo product definitions are in `src/data/seedProducts.ts`. Run `npm run seed:products` after configuring the development database in `.env` to insert or update those products and their categories.
 
