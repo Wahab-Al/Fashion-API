@@ -13,26 +13,28 @@ export const getUserOrders = async (request: Request, response: Response): Promi
 }
 export const getOrderByUuid = async (request: Request, response: Response): Promise<void> => {
   try {
-    response.status(200).json({ data: await getOrderByUuidService(String(request.params.uuid)) })
+    response.status(200).json({ data: await getOrderByUuidService(String(request.params.uuid), request.user!.uuid) })
   } catch (error: unknown) {
     response.status(404).json({ error: error instanceof Error ? error.message : 'Order not found' })
   }
 }
 export const createOrder = async (request: Request, response: Response): Promise<void> => {
   let orderUuid: string | undefined
+  let paymentMayExist = false
   try {
     const order = await createOrderService(request.user!.uuid, request.body?.items)
     orderUuid = order.uuid
     const payment = await createPaymentIntent({
       orderUuid: order.uuid, amountMinorUnits: order.amount_minor_units, currency: 'eur',
     })
+    paymentMayExist = true
     await savePaymentIntentService(order.uuid, payment.paymentIntentId)
     response.status(201).json({
       message: 'Order created; payment is pending',
       data: { order: { uuid: order.uuid, total_price: order.total_price, status: order.status }, payment },
     })
   } catch (error: unknown) {
-    if (orderUuid) {
+    if (orderUuid && !paymentMayExist && !(error instanceof PaymentGatewayError && error.paymentMayExist)) {
       try { await cancelOrderPaymentSetupService(orderUuid) } catch { /* preserve original failure */ }
     }
     if (error instanceof OrderInputError) {
@@ -51,7 +53,10 @@ export const updateOrderStatus = async (request: Request, response: Response): P
   try {
     const { status } = request.body
     if (!status) { response.status(400).json({ error: 'Status is required' }); return }
-    await updateOrderStatusService(String(request.params.uuid), status, request.user!.uuid)
+    if (!['pending', 'processing', 'delivered', 'cancelled'].includes(status)) {
+      response.status(400).json({ error: 'Invalid order status' }); return
+    }
+    await updateOrderStatusService(String(request.params.uuid), status, request.user!.uuid, true)
     response.status(200).json({ message: 'Order status updated successfully' })
   } catch (error: any) { response.status(500).json({ error: error.message }) }
 }

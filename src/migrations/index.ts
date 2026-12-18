@@ -8,6 +8,7 @@ import { up as upToken, down as downToken } from './token/007_create_token_table
 import { up as upCart, down as downCart } from './cart/008_create_carts_table'
 import { up as upCartItem, down as downCartItem } from './cartItem/009_create_cartIems_table'
 import { up as upPaymentIntent } from './order/010_add_payment_intent_to_orders'
+import { up as upPaymentStatusEvents } from './order/011_add_payment_status_events'
 
 
 /**
@@ -20,6 +21,7 @@ export const runMigrations = async () : Promise<void> => {
     await upProducts()
     await upOrders()
     await upPaymentIntent()
+    await upPaymentStatusEvents()
     await upOrderLines()
     await upAddress()
     await upToken()

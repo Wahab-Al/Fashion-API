@@ -130,6 +130,34 @@ export const revokeAllUserTokens = async (userId: number, type: TokenType)
   )
 }
 
+/** Revoke the presented refresh token only when it belongs to the authenticated user. */
+export const revokeRefreshTokenForUser = async (rawToken: string, userUuid: string): Promise<void> => {
+  const tokenHash = hashToken(rawToken)
+  const [result] = await pool.execute<ResultSetHeader>(
+    `UPDATE tokens t
+      JOIN users u ON u.id = t.user_id
+      SET t.revoked_at = NOW()
+      WHERE u.uuid = ? AND t.token_hash = ? AND t.type = 'refresh'
+        AND t.revoked_at IS NULL AND t.expires_at > NOW()`,
+    [userUuid, tokenHash]
+  )
+
+  if (result.affectedRows !== 1) {
+    throw new Error('Refresh token is invalid, expired, or does not belong to this user')
+  }
+}
+
+/** Revoke all active refresh tokens for the authenticated user. */
+export const revokeAllUserRefreshTokens = async (userUuid: string): Promise<void> => {
+  await pool.execute<ResultSetHeader>(
+    `UPDATE tokens t
+      JOIN users u ON u.id = t.user_id
+      SET t.revoked_at = NOW()
+      WHERE u.uuid = ? AND t.type = 'refresh' AND t.revoked_at IS NULL`,
+    [userUuid]
+  )
+}
+
 
 
 /**

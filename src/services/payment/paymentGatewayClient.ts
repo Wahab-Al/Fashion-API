@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import * as grpc from '@grpc/grpc-js'
-import protoLoader from '@grpc/proto-loader'
+import * as protoLoader from '@grpc/proto-loader'
 
 interface PaymentIntentRequest {
   orderUuid: string
@@ -25,7 +25,7 @@ interface PaymentGatewayConstructor {
 }
 
 export class PaymentGatewayError extends Error {
-  constructor(message = 'Payment gateway could not create the payment intent') {
+  constructor(message = 'Payment gateway could not create the payment intent', readonly paymentMayExist = false) {
     super(message)
     this.name = 'PaymentGatewayError'
   }
@@ -36,6 +36,7 @@ const getClient = (): PaymentGatewayClient => {
   if (client) return client
   const apiKey = process.env.PAYMENT_GRPC_API_KEY?.trim()
   if (!apiKey) throw new PaymentGatewayError('Payment gateway is not configured: PAYMENT_GRPC_API_KEY is missing')
+  if (Buffer.byteLength(apiKey, 'utf8') < 32) throw new PaymentGatewayError('Payment gateway API key must be at least 32 bytes')
 
   const tls = process.env.PAYMENT_GRPC_TLS === 'true'
   if (process.env.NODE_ENV === 'production' && !tls) {
@@ -53,9 +54,9 @@ const getClient = (): PaymentGatewayClient => {
   }
   const credentials = tls
     ? grpc.credentials.createSsl(
-        process.env.PAYMENT_GRPC_CA_CERT_PATH
-          ? fs.readFileSync(process.env.PAYMENT_GRPC_CA_CERT_PATH)
-          : undefined,
+        process.env.PAYMENT_GRPC_CA_CERT_PEM
+          ? Buffer.from(process.env.PAYMENT_GRPC_CA_CERT_PEM.replace(/\\n/g, '\n'))
+          : process.env.PAYMENT_GRPC_CA_CERT_PATH ? fs.readFileSync(process.env.PAYMENT_GRPC_CA_CERT_PATH) : undefined,
       )
     : grpc.credentials.createInsecure()
   const address = process.env.PAYMENT_GRPC_ADDRESS?.trim() || '127.0.0.1:50051'
@@ -74,21 +75,33 @@ export const createPaymentIntent = (
   } catch (error) {
     return Promise.reject(error)
   }
+  return invokeCreatePaymentIntent(paymentClient, request, apiKey)
+}
+
+export const invokeCreatePaymentIntent = (
+  paymentClient: PaymentGatewayClient,
+  request: PaymentIntentRequest,
+  apiKey: string,
+): Promise<PaymentIntentResponse> => {
   const metadata = new grpc.Metadata()
   metadata.set('x-payment-api-key', apiKey)
   return new Promise((resolve, reject) => {
-    paymentClient.createPaymentIntent(
-      request,
-      metadata,
-      { deadline: new Date(Date.now() + 10_000) },
-      (error, response) => {
-        if (error || !response?.clientSecret || !response.paymentIntentId) {
-          reject(new PaymentGatewayError())
+    const attempt = (retriesRemaining: number): void => {
+      paymentClient.createPaymentIntent(request, metadata, { deadline: new Date(Date.now() + 10_000) }, (error, response) => {
+        if (error) {
+          const uncertain = error.code === grpc.status.DEADLINE_EXCEEDED || error.code === grpc.status.UNAVAILABLE
+          if (uncertain && retriesRemaining > 0) { attempt(retriesRemaining - 1); return }
+          reject(new PaymentGatewayError(undefined, uncertain))
+          return
+        }
+        if (!response?.clientSecret || !response.paymentIntentId) {
+          reject(new PaymentGatewayError(undefined, true))
           return
         }
         resolve(response)
-      },
-    )
+      })
+    }
+    attempt(1)
   })
 }
 

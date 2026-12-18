@@ -14,7 +14,7 @@ router.get('/', authMiddleware, getUserOrders)
 router.get('/:uuid', authMiddleware, getOrderByUuid)
 router.get('/:uuid/lines', authMiddleware, getOrderLinesByOrder)
 router.post('/', authMiddleware, createOrder)
-router.patch('/:uuid/status', authMiddleware, updateOrderStatus)
+router.patch('/:uuid/status', authMiddleware, adminMiddleware, updateOrderStatus)
 router.delete('/:uuid', authMiddleware, adminMiddleware, deleteOrder)
 
 //#endregion

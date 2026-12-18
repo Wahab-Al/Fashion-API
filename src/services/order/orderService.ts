@@ -21,8 +21,10 @@ export const getUserOrdersService = async (userUuid: string): Promise<IOrder[]> 
 
 
 // Get Order by uuid
-export const getOrderByUuidService = async (uuid: string): Promise<IOrder> => {
-  const [rows] = await pool.execute<RowDataPacket[]>('SELECT * FROM orders WHERE uuid = ?', [uuid])
+export const getOrderByUuidService = async (uuid: string, userUuid: string): Promise<IOrder> => {
+  const [rows] = await pool.execute<RowDataPacket[]>(
+    'SELECT o.* FROM orders o JOIN users u ON o.user_id = u.id WHERE o.uuid = ? AND u.uuid = ?', [uuid, userUuid],
+  )
   
   if (rows.length === 0) {
     throw new Error('Order not found')
@@ -107,12 +109,11 @@ export const cancelOrderPaymentSetupService = async (orderUuid: string): Promise
 
 
 // Update Order infos
-export const updateOrderStatusService = async (uuid: string, status: string, userUuid: string): Promise<void> => {
-  const [orderRows] = await pool.execute<RowDataPacket[]>(
-    `SELECT o.id FROM orders o
-    JOIN users u ON o.user_id = u.id
-    WHERE o.uuid = ? AND u.uuid = ?`,
-    [uuid, userUuid]
+export const updateOrderStatusService = async (uuid: string, status: string, userUuid: string, admin = false): Promise<void> => {
+  const [orderRows] = await pool.execute<RowDataPacket[]>(admin
+    ? 'SELECT id FROM orders WHERE uuid = ?'
+    : `SELECT o.id FROM orders o JOIN users u ON o.user_id = u.id WHERE o.uuid = ? AND u.uuid = ?`,
+    admin ? [uuid] : [uuid, userUuid],
   )
 
   if (orderRows.length === 0) {

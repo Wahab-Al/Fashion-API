@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
-import { rotateRefreshToken, revokeToken, revokeAllUserTokens, generateToken } from "../../services/token/tokenService";
-import { jwtConfig } from "../../config/jwt/jwt.config";
+import { rotateRefreshToken, revokeAllUserTokens, generateToken, revokeRefreshTokenForUser } from "../../services/token/tokenService";
 import jwt, { SignOptions} from "jsonwebtoken";
+import { jwtConfig } from "../../config/jwt/jwt.config";
 import pool from "../../config/database/db";
 import { RowDataPacket } from "mysql2";
 import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE, getCookieOptions } from "../../config/jwt/cookie.config";
@@ -39,7 +39,7 @@ export const refreshTokens = async (request: Request, response: Response)
     )
 
     response.cookie(ACCESS_TOKEN_COOKIE, newAccessToken, getCookieOptions(15 * 60 * 1000))
-    response.cookie(REFRESH_TOKEN_COOKIE, newRawToken, getCookieOptions(7 * 24 * 60 * 60 * 1000))
+    response.cookie(REFRESH_TOKEN_COOKIE, newRawToken, getCookieOptions(7 * 24 * 60 * 60 * 1000, '/api/auth'))
 
     response.status(200).json({ message: 'Tokens refreshed successfully'})
   } catch (error: unknown) {
@@ -63,16 +63,15 @@ export const revokeRefreshToken = async (request: Request, response: Response): 
       response.status(400).json({ error: 'No refresh token provided' })
       return
     }
-    const decoded = jwt.verify(refreshToken, jwtConfig.secret) as { tokenUuid: string }
-
-    if (!decoded.tokenUuid) {
-      response.status(400).json({ error: 'Token UUID is required' })
+    const userUuid = request.user?.uuid
+    if (!userUuid) {
+      response.status(401).json({ error: 'Unauthorized: Missing user context' })
       return
     }
-    await revokeToken(decoded.tokenUuid)
+    await revokeRefreshTokenForUser(refreshToken, userUuid)
 
     response.clearCookie(ACCESS_TOKEN_COOKIE, getCookieOptions(0))
-    response.clearCookie(REFRESH_TOKEN_COOKIE, getCookieOptions(0))
+    response.clearCookie(REFRESH_TOKEN_COOKIE, getCookieOptions(0, '/api/auth'))
 
     response.status(200).json({ message: 'Token revoked successfully' })
   } catch(error: unknown) {
@@ -107,7 +106,7 @@ export const revokeAllTokens = async (request: Request, response: Response): Pro
     await revokeAllUserTokens(users[0].id, 'refresh')
 
     response.clearCookie(ACCESS_TOKEN_COOKIE, getCookieOptions(0))
-    response.clearCookie(REFRESH_TOKEN_COOKIE, getCookieOptions(0))
+    response.clearCookie(REFRESH_TOKEN_COOKIE, getCookieOptions(0, '/api/auth'))
 
     response.status(200).json({ message: 'All tokens revoked successfully' })
   } catch(error: unknown) {

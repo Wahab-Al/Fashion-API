@@ -1,10 +1,10 @@
 import { Request, Response } from "express";
-import { registerService, loginService, logoutService, logoutAllService } from "../../services/authentication/authService";
+import { registerService, loginService } from "../../services/authentication/authService";
 import jwt, { SignOptions } from 'jsonwebtoken'
 import pool from '../../config/database/db'
 import { RowDataPacket } from 'mysql2'
 import { jwtConfig } from "../../config/jwt/jwt.config";
-import { generateToken } from "../../services/token/tokenService";
+import { generateToken, revokeAllUserRefreshTokens, revokeRefreshTokenForUser } from "../../services/token/tokenService";
 import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE, getCookieOptions } from "../../config/jwt/cookie.config";
 
 
@@ -45,16 +45,24 @@ export const register = async (request: Request, response: Response) : Promise<v
     const userAgent = request.headers['user-agent'] || 'unknown'
     const refreshToken = await generateToken(userId, 'refresh', userAgent)
     response.cookie(ACCESS_TOKEN_COOKIE, accessToken, getCookieOptions(15 * 60 * 1000))
-    response.cookie(REFRESH_TOKEN_COOKIE, refreshToken, getCookieOptions(7 * 24 * 60 * 60 * 1000))
+    response.cookie(REFRESH_TOKEN_COOKIE, refreshToken, getCookieOptions(7 * 24 * 60 * 60 * 1000, '/api/auth'))
 
 
     response.status(201).json({ message: 'User registered successfully', data: result})
   } catch (error: unknown) {
-    if (error instanceof Error) {
-      response.status(400).json({ error: error.message })
+    // Keep expected uniqueness conflicts useful to clients without exposing SQL errors.
+    if (error instanceof Error && error.message === 'Email already registered') {
+      response.status(409).json({ error: 'Email already registered' })
       return
     }
-    response.status(400).json({ error: 'An unexpected error occurred during registration' })
+    const databaseError = error as { code?: string; errno?: number }
+    if (databaseError?.code === 'ER_DUP_ENTRY' || databaseError?.errno === 1062) {
+      response.status(409).json({ error: 'Email already registered' })
+      return
+    }
+    // Never return database/schema details in a public authentication response.
+    console.error('Registration failed due to an internal error')
+    response.status(500).json({ error: 'Registration failed. Please try again later.' })
   }
 }
 
@@ -98,16 +106,17 @@ export const login = async (request: Request, response: Response): Promise<void>
     const refreshToken = await generateToken(userId, 'refresh', userAgent)
 
     response.cookie(ACCESS_TOKEN_COOKIE, accessToken, getCookieOptions(15 * 60 * 1000))
-    response.cookie(REFRESH_TOKEN_COOKIE, refreshToken, getCookieOptions(7 * 24 * 60 * 60 * 1000))
+    response.cookie(REFRESH_TOKEN_COOKIE, refreshToken, getCookieOptions(7 * 24 * 60 * 60 * 1000, '/api/auth'))
 
     response.status(200).json({ message: 'Login successful', data: { user: result.user } })
 
   } catch (error: unknown) {
-    if (error instanceof Error) {
-      response.status(401).json({ error: error.message })
+    if (error instanceof Error && error.message === 'Invalid email or password') {
+      response.status(401).json({ error: 'Invalid email or password' })
       return
     }
-    response.status(401).json({ error: 'Authentication failed' })
+    console.error('Login failed due to an internal error')
+    response.status(500).json({ error: 'Authentication failed. Please try again later.' })
   }
 }
 
@@ -124,10 +133,10 @@ export const logout = async (request: Request, response: Response): Promise<void
       return;
     }
 
-    await logoutService(userUuid, refreshToken);
+    await revokeRefreshTokenForUser(refreshToken, userUuid);
 
     response.clearCookie(ACCESS_TOKEN_COOKIE, getCookieOptions(0));
-    response.clearCookie(REFRESH_TOKEN_COOKIE, getCookieOptions(0));
+    response.clearCookie(REFRESH_TOKEN_COOKIE, getCookieOptions(0, '/api/auth'));
 
     response.status(200).json({ message: 'Logged out successfully from this device' });
   } catch (error: unknown) {
@@ -151,10 +160,10 @@ export const logoutAll = async (request: Request, response: Response): Promise<v
       return;
     }
 
-    await logoutAllService(userUuid);
+    await revokeAllUserRefreshTokens(userUuid);
 
     response.clearCookie(ACCESS_TOKEN_COOKIE, getCookieOptions(0));
-    response.clearCookie(REFRESH_TOKEN_COOKIE, getCookieOptions(0));
+    response.clearCookie(REFRESH_TOKEN_COOKIE, getCookieOptions(0, '/api/auth'));
 
     response.status(200).json({ message: 'Logged out successfully from all devices' });
   } catch (error: unknown) {

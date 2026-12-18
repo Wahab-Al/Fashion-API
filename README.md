@@ -1,70 +1,50 @@
-# Fashion API
+# Fashion-API
 
-REST backend and gRPC client for the Fashion storefront. This service owns authentication, catalog reads, MySQL persistence, and trusted order pricing. Stripe credentials and PaymentIntent creation belong to the separate Fashion payment gateway.
+Fashion's application backend. It owns authentication, products, authoritative order pricing, inventory checks, orders, and payment status. The React storefront uses this REST API; Stripe credentials and PaymentIntent creation live only in Fashion-Payment-Gateway.
 
-## Architecture
+## Payment architecture
 
-    React storefront -- REST/JSON --> Fashion-API -- private authenticated gRPC/TLS --> Fashion-server -- Stripe API --> Stripe
+```text
+React --REST--> Fashion-API --authenticated gRPC/TLS--> Fashion-Payment-Gateway --HTTPS--> Stripe
+                      ^                                      |
+                      |--- payment-status gRPC callback <----| Stripe signed HTTP webhook
+```
 
-The storefront should call Fashion-API only. The gRPC contract is in proto/payment.proto; Fashion-server keeps a matching copy at server/proto/payment.proto. Keep both definitions synchronized.
+At order creation, Fashion-API loads current prices and stock from MySQL, creates the pending order, and calls the existing `PaymentGateway.CreatePaymentIntent` RPC. It saves the returned PaymentIntent ID and returns the client secret for Stripe.js to confirm. The browser never supplies a trusted amount and cannot write `payment_status`.
 
-## Local development
+Stripe webhook delivery remains HTTPS/HTTP because Stripe sends signed HTTP POSTs. Fashion-Payment-Gateway verifies the raw request signature, then calls this API's `PaymentStatusCallback.ReportPaymentEvent` gRPC RPC. The API checks the shared API key, order UUID, PaymentIntent ID, EUR amount against the database total, and event-ID uniqueness in a transaction. It can safely associate a verified intent after a transient lost creation response, but only to a matching pending order. The API remains the sole order/payment-status source of truth; duplicate events are idempotent and payment status is separate from fulfilment status.
 
-Requirements: Node.js, npm, and Docker Compose.
+Both services must use the matching versioned contract in `proto/payment.proto`. Do not reuse protobuf field numbers; add compatible fields or bump the package version for breaking changes.
 
-1. Copy .env.example to .env in this repository. Example database credentials are local-only.
-2. Start MySQL and wait for its health check:
+## Configuration and local run
 
-       docker compose up -d mysql
-       docker compose ps
+Use `.env.example` as the variable reference, create a local ignored `.env`, configure MySQL, then start the database and application. Never commit secrets.
 
-3. Configure and start Fashion-server as documented in its README. Both services must use the exact same PAYMENT_GRPC_API_KEY.
-4. Install and start this API:
+```bash
+npm install
+npm run build
+npm test
+npm run dev
+```
 
-       npm ci
-       npm run dev
+Payment gRPC settings:
 
-The API listens on port 5000 by default. Product images are served under /products/<filename>. Seed demo products with npm run seed:products only when needed. Never commit .env files.
+- `PAYMENT_GRPC_ADDRESS`, `PAYMENT_GRPC_API_KEY`, `PAYMENT_GRPC_TLS`, and optional `PAYMENT_GRPC_CA_CERT_PATH` configure the API's Gateway client.
+- `PAYMENT_STATUS_GRPC_PORT` (default 50052) is the private callback listener.
+- Production requires `PAYMENT_STATUS_GRPC_TLS=true` plus its certificate/key paths or PEM environment variables. The Gateway must trust that certificate using its configured CA path/PEM and connect to this listener via private networking.
+- Local TLS may be explicitly disabled only for local development. Never place the shared key in the React app or logs.
 
-## Production configuration
+The existing HTTP API continues to be the public ingress. The callback gRPC port must not be exposed as a public browser endpoint.
 
-Inject settings from the deployment secret manager. Do not use example credentials or bake .env files into images.
+## Production and Railway coordination
 
-| Variable | Production requirement |
-| --- | --- |
-| NODE_ENV | production |
-| PORT | Platform-assigned HTTP port |
-| DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD | Private MySQL endpoint and dedicated least-privilege app account |
-| JWT_SECRET | Long, random, unique secret |
-| CORS_ORIGINS | Exact HTTPS storefront origin(s), comma-separated |
-| PAYMENT_GRPC_ADDRESS | Private Fashion-server DNS name and gRPC port |
-| PAYMENT_GRPC_API_KEY | Exact shared secret configured in Fashion-server |
-| PAYMENT_GRPC_TLS | true |
-| PAYMENT_GRPC_CA_CERT_PATH | Mounted CA bundle when a private CA is used |
+Fashion-API and Fashion-Payment-Gateway must be in the same Railway project/environment. Configure the Gateway client to this service's private hostname and callback port, and configure this service's Gateway client to the Gateway private hostname and gRPC port. Supply matching API keys and valid TLS certificates/CA trust on both channels. The API HTTP service still uses Railway's injected `PORT` and its existing REST health/deployment settings; the private callback gRPC listener uses `PAYMENT_STATUS_GRPC_PORT`.
 
-Use encrypted database connections, backups, tested restore procedures, and restricted network access. Tune rate limits, proxy trust, request limits, timeouts, logs, metrics, and alerts for the hosting environment.
+Before rollout, apply the idempotent schema migration adding `orders.payment_status` and `payment_webhook_events`, start this API's gRPC callback server, then roll out the Gateway and configure Stripe's webhook endpoint. Do not mark an order paid from a browser success route.
 
-## API behavior
+## Ownership protections
 
-Routes are mounted under /api: /auth, /users, /categories, /products, /addresses, /cart, and /orders. Product photos are served from /products.
-
-Order creation accepts product IDs and quantities; browser-supplied prices are ignored. The API reads catalog prices from MySQL, creates a pending order, calls Fashion-server over gRPC, and returns the order and Stripe client secret to the authenticated storefront. Never expose the Stripe secret key in this application or browser.
-
-## Build and operations
-
-    npm ci
-    npm test
-    npm run build
-    npm start
-
-The TypeScript build emits dist/server.js. Verify the production artifact and start command in the deployment image before rollout. The API has no dedicated health endpoint. Database connection checks and migrations currently run during startup; ensure they complete before readiness and use a controlled migration/backup procedure.
-
-## Go-live readiness
-
-This is a production deployment guide, not a certification that the current application is ready for live payments. Close and verify these release blockers first:
-
-1. Payment lifecycle: there is no verified Stripe webhook/reconciliation flow to update orders for success, failure, refunds, or disputes. A successful checkout can leave the persisted order status pending.
-2. Authorization review: verify ownership on order-by-UUID reads and restrict status transitions to trusted admin/server logic. A client status update must never prove payment or fulfillment.
-3. Startup: database checks and migrations must finish before reporting readiness; add health checks and controlled migration rollout.
-4. Build artifact: package.json declares ESM while tsconfig emits CommonJS. Resolve and verify the compiled production start path before deployment.
-5. Complete dependency/security audit, cookie/CORS/proxy review, payment idempotency/retry handling, and operational alerting before accepting live payments.
+- User order reads are scoped to the authenticated user.
+- Fulfilment status updates require an authenticated admin.
+- Payment status changes are accepted only from the authenticated Gateway callback and only for the PaymentIntent stored on that order.
+- Stripe webhook event IDs are persisted once to safely handle retries and duplicate delivery.

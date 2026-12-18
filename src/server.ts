@@ -1,8 +1,6 @@
-dotenv.config()
 import express from 'express'
 import path from 'path'
 import cookieParser from 'cookie-parser'
-import dotenv from 'dotenv'
 import { testConnection }  from './config/database/db'
 import { runMigrations } from './migrations/index'
 import router from './routes/authentication/authRoutes'
@@ -16,6 +14,8 @@ import tokenRouter from './routes/token/tokenRoutes'
 import cartRouter from './routes/cart/cartRoutes'
 import { applySecurityMiddleware } from './config/security/security.config'
 import pc  from 'picocolors'
+import { startPaymentStatusServer } from './services/payment/paymentStatusServer'
+import { closePaymentGatewayClient } from './services/payment/paymentGatewayClient'
 
 
 
@@ -73,13 +73,41 @@ app.use('/api/auth', tokenRouter)
 app.use('/api/cart', cartRouter)
 
 
-testConnection()
-runMigrations()
+const start = async (): Promise<void> => {
+  await testConnection()
+  await runMigrations()
+  const httpServer = await new Promise<ReturnType<typeof app.listen>>((resolve, reject) => {
+    const server = app.listen(PORT, () => resolve(server))
+    server.once('error', reject)
+  })
+  let paymentStatusServer
+  try {
+    paymentStatusServer = await startPaymentStatusServer()
+    console.log(pc.greenBright(`====== HTTP API on ${PORT}; payment callback gRPC ready ======`))
+  } catch (error) {
+    httpServer.close()
+    throw error
+  }
+  let stopping = false
+  const shutdown = (): void => {
+    if (stopping) return
+    stopping = true
+    const timeout = setTimeout(() => {
+      paymentStatusServer.forceShutdown()
+      httpServer.closeAllConnections?.()
+    }, 10000)
+    timeout.unref()
+    paymentStatusServer.tryShutdown(() => {
+      httpServer.close(() => { clearTimeout(timeout); closePaymentGatewayClient() })
+    })
+  }
+  process.once('SIGTERM', shutdown)
+  process.once('SIGINT', shutdown)
+}
 
-
-
-app.listen(PORT, ()=>{
-    console.log(pc.greenBright(`====== Server running on port ${PORT} ======`))
+start().catch((error: unknown) => {
+  console.error('Fashion-API startup failed:', error instanceof Error ? error.message : 'unknown error')
+  process.exitCode = 1
 })
 
 
