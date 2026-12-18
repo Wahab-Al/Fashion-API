@@ -4,6 +4,18 @@ import dotenv from 'dotenv'
 
 dotenv.config()
 
+const requiredDatabaseSettings = ['DB_HOST', 'DB_NAME', 'DB_USER'] as const
+const missingDatabaseSettings = requiredDatabaseSettings.filter(
+  (setting) => !process.env[setting]?.trim()
+)
+
+if (missingDatabaseSettings.length > 0) {
+  throw new Error(
+    `Missing MySQL configuration: ${missingDatabaseSettings.join(', ')}. ` +
+    'Create a local .env file based on .env.example.'
+  )
+}
+
 const pool = mysql.createPool({
   host: process.env.DB_HOST!,
   port: Number(process.env.DB_PORT) || 3306,

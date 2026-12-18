@@ -37,7 +37,7 @@ app.use(cors({
 app.use(cookieParser())
 
 // Serve the catalog's product photos from the API repository.
-app.use('/products', express.static(path.resolve(__dirname, '../public/products'), {
+app.use('/products', express.static(path.resolve(process.cwd(), 'public/products'), {
   setHeaders: (response) => response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
 }))
 
