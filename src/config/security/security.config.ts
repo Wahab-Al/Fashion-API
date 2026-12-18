@@ -1,4 +1,4 @@
-import { Application, RequestHandler } from "express";
+import { Application, Request, RequestHandler } from "express";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import xss from 'xss-clean';
@@ -18,6 +18,15 @@ const express5CompatibleXss: RequestHandler = (request, response, next) => {
   xssMiddleware(request, response, next)
 }
 
+const skipLocalDevelopmentRateLimit = (request: Request): boolean => {
+  if (process.env.NODE_ENV === 'production') return false
+
+  const address = request.ip ?? request.socket.remoteAddress ?? ''
+  return address === '::1'
+    || address === '127.0.0.1'
+    || address === '::ffff:127.0.0.1'
+}
+
 
 /**
  * @description Applies all security middleware to the Express application
@@ -29,6 +38,7 @@ export const applySecurityMiddleware = (app: Application) : void =>{
   const limiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: Number(process.env.RATE_LIMIT_MAX) || 100,
+    skip: skipLocalDevelopmentRateLimit,
     message: {
       error: 'Too many requests, please try again later'
     },
@@ -43,6 +53,7 @@ export const applySecurityMiddleware = (app: Application) : void =>{
   const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: Number(process.env.AUTH_RATE_LIMIT_MAX) || 10,
+    skip: skipLocalDevelopmentRateLimit,
     message: { error: 'Too many auth attempts, please try again later' },
     standardHeaders: true,
     legacyHeaders: false
