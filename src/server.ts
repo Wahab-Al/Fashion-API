@@ -1,5 +1,6 @@
 dotenv.config()
 import express from 'express'
+import path from 'path'
 import cookieParser from 'cookie-parser'
 import dotenv from 'dotenv'
 import { testConnection }  from './config/database/db'
@@ -34,6 +35,11 @@ app.use(cors({
 }))
 
 app.use(cookieParser())
+
+// Serve the catalog's product photos from the API repository.
+app.use('/products', express.static(path.resolve(__dirname, '../public/products'), {
+  setHeaders: (response) => response.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
+}))
 
 app.use('/api/auth', router)
 
