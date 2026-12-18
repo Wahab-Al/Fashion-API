@@ -1,86 +1,63 @@
 import { Request, Response } from 'express'
-import type { RowDataPacket } from 'mysql2'
-import { 
-  getUserOrdersService, 
-  getOrderByUuidService, 
-  createOrderService, 
-  updateOrderStatusService,
-  deleteOrderService
+import {
+  getUserOrdersService, getOrderByUuidService, createOrderService,
+  updateOrderStatusService, deleteOrderService, savePaymentIntentService, cancelOrderPaymentSetupService,
 } from '../../services/order/orderService'
+import { OrderInputError } from '../../services/order/orderInput'
+import { createPaymentIntent, PaymentGatewayError } from '../../services/payment/paymentGatewayClient'
 
-
-
-
-
-// GET /api/orders
 export const getUserOrders = async (request: Request, response: Response): Promise<void> => {
   try {
-    const orders = await getUserOrdersService(request.user!.uuid)
-    response.status(200).json({ data: orders })
-  } catch (error: any) {
-    response.status(500).json({ error: error.message })
-  }
+    response.status(200).json({ data: await getUserOrdersService(request.user!.uuid) })
+  } catch { response.status(500).json({ error: 'Could not load orders' }) }
 }
-
-
-
-
-// GET /api/orders/:uuid
 export const getOrderByUuid = async (request: Request, response: Response): Promise<void> => {
   try {
-    const order = await getOrderByUuidService(String(request.params.uuid))
-    response.status(200).json({ data: order })
-  } catch (error: any) {
-    response.status(404).json({ error: error.message })
+    response.status(200).json({ data: await getOrderByUuidService(String(request.params.uuid)) })
+  } catch (error: unknown) {
+    response.status(404).json({ error: error instanceof Error ? error.message : 'Order not found' })
   }
 }
-
-
-
-
-// POST /api/orders
 export const createOrder = async (request: Request, response: Response): Promise<void> => {
+  let orderUuid: string | undefined
   try {
-    const { items } = request.body
-    if (!items || items.length === 0) {
-      response.status(400).json({ error: 'Order items are required' })
+    const order = await createOrderService(request.user!.uuid, request.body?.items)
+    orderUuid = order.uuid
+    const payment = await createPaymentIntent({
+      orderUuid: order.uuid, amountMinorUnits: order.amount_minor_units, currency: 'eur',
+    })
+    await savePaymentIntentService(order.uuid, payment.paymentIntentId)
+    response.status(201).json({
+      message: 'Order created; payment is pending',
+      data: { order: { uuid: order.uuid, total_price: order.total_price, status: order.status }, payment },
+    })
+  } catch (error: unknown) {
+    if (orderUuid) {
+      try { await cancelOrderPaymentSetupService(orderUuid) } catch { /* preserve original failure */ }
+    }
+    if (error instanceof OrderInputError) {
+      response.status(400).json({ error: error.message })
       return
     }
-    const order = await createOrderService(request.user!.uuid, items)
-    response.status(201).json({ message: 'Order created successfully', data: order })
-  } catch (error: any) {
-    response.status(500).json({ error: error.message })
+    if (error instanceof PaymentGatewayError) {
+      response.status(503).json({ error: error.message })
+      return
+    }
+    console.error('Order creation failed', error)
+    response.status(500).json({ error: 'Unable to create the order and payment' })
   }
 }
-
-
-
-
-// PATCH /api/orders/:uuid/status
 export const updateOrderStatus = async (request: Request, response: Response): Promise<void> => {
   try {
     const { status } = request.body
-    if (!status) {
-      response.status(400).json({ error: 'Status is required' })
-      return
-    }
-
+    if (!status) { response.status(400).json({ error: 'Status is required' }); return }
     await updateOrderStatusService(String(request.params.uuid), status, request.user!.uuid)
     response.status(200).json({ message: 'Order status updated successfully' })
-  } catch (error: any) {
-    response.status(500).json({ error: error.message })
-  }
+  } catch (error: any) { response.status(500).json({ error: error.message }) }
 }
-
-
-
-
-// DELETE /api/orders/:uuid
 export const deleteOrder = async (request: Request, response: Response): Promise<void> => {
   try {
     await deleteOrderService(String(request.params.uuid))
     response.status(200).json({ message: 'Order deleted successfully' })
-  } catch (error: any) {
-    response.status(500).json({ error: error.message })
-  }
+  } catch (error: any) { response.status(500).json({ error: error.message }) }
 }

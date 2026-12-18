@@ -1,63 +1,66 @@
 {
-  "name": "fashion-api",
-  "version": "1.0.0",
-  "description": "REST and gRPC backend for the Fashion Store",
-  "keywords": [
-    "fashion",
-    "api",
-    "rest",
-    "grpc",
-    "typescript"
-  ],
-  "homepage": "https://github.com/Wahab-Al/Fashion-API#readme",
-  "bugs": {
-    "url": "https://github.com/Wahab-Al/Fashion-API/issues"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/Wahab-Al/Fashion-API.git"
-  },
-  "license": "MIT",
-  "author": "Wahab Alhamad",
-  "type": "module",
-  "main": "src/server.ts",
-  "directories": {
-    "doc": "docs"
-  },
-  "scripts": {
-    "dev": "nodemon --exec tsx src/server.ts",
-    "build": "tsc",
-    "start": "node dist/server.js",
-    "seed:products": "tsx src/scripts/seedProducts.ts"
-  },
-  "dependencies": {
-    "argon2": "^0.44.0",
-    "cookie-parser": "^1.4.7",
-    "cors": "^2.8.6",
-    "dotenv": "^17.4.2",
-    "express": "^5.2.1",
-    "express-rate-limit": "^8.5.2",
-    "helmet": "^8.3.0",
-    "hpp": "^0.2.3",
-    "jsonwebtoken": "^9.0.3",
-    "mysql2": "^3.22.4",
-    "picocolors": "^1.1.1",
-    "uuid": "^14.0.0",
-    "xss-clean": "^0.1.4",
-    "zod": "^4.4.3"
-  },
-  "devDependencies": {
-    "@types/cookie-parser": "^1.4.10",
-    "@types/cors": "^2.8.19",
-    "@types/express": "^5.0.6",
-    "@types/hpp": "^0.2.7",
-    "@types/jsonwebtoken": "^9.0.10",
-    "@types/mysql": "^2.15.27",
-    "@types/node": "^25.9.1",
-    "@types/uuid": "^10.0.0",
-    "nodemon": "^3.1.14",
-    "ts-node": "^10.9.2",
-    "tsx": "^4.22.4",
-    "typescript": "^6.0.3"
-  }
+    "name":  "fashion-api",
+    "version":  "1.0.0",
+    "description":  "REST and gRPC backend for the Fashion Store",
+    "keywords":  [
+                     "fashion",
+                     "api",
+                     "rest",
+                     "grpc",
+                     "typescript"
+                 ],
+    "homepage":  "https://github.com/Wahab-Al/Fashion-API#readme",
+    "bugs":  {
+                 "url":  "https://github.com/Wahab-Al/Fashion-API/issues"
+             },
+    "repository":  {
+                       "type":  "git",
+                       "url":  "git+https://github.com/Wahab-Al/Fashion-API.git"
+                   },
+    "license":  "MIT",
+    "author":  "Wahab Alhamad",
+    "type":  "module",
+    "main":  "src/server.ts",
+    "directories":  {
+                        "doc":  "docs"
+                    },
+    "scripts":  {
+                    "dev":  "nodemon --exec tsx src/server.ts",
+                    "build":  "tsc",
+                    "start":  "node dist/server.js",
+                    "seed:products":  "tsx src/scripts/seedProducts.ts",
+                    "test":  "node --import tsx --test src/services/order/orderInput.test.ts"
+                },
+    "dependencies":  {
+                         "argon2":  "^0.44.0",
+                         "cookie-parser":  "^1.4.7",
+                         "cors":  "^2.8.6",
+                         "dotenv":  "^17.4.2",
+                         "express":  "^5.2.1",
+                         "express-rate-limit":  "^8.5.2",
+                         "helmet":  "^8.3.0",
+                         "hpp":  "^0.2.3",
+                         "jsonwebtoken":  "^9.0.3",
+                         "mysql2":  "^3.22.4",
+                         "picocolors":  "^1.1.1",
+                         "uuid":  "^14.0.0",
+                         "xss-clean":  "^0.1.4",
+                         "zod":  "^4.4.3",
+                         "@grpc/grpc-js":  "^1.14.7",
+                         "@grpc/proto-loader":  "^0.8.1"
+                     },
+    "devDependencies":  {
+                            "@types/cookie-parser":  "^1.4.10",
+                            "@types/cors":  "^2.8.19",
+                            "@types/express":  "^5.0.6",
+                            "@types/hpp":  "^0.2.7",
+                            "@types/jsonwebtoken":  "^9.0.10",
+                            "@types/mysql":  "^2.15.27",
+                            "@types/node":  "^25.9.1",
+                            "@types/uuid":  "^10.0.0",
+                            "nodemon":  "^3.1.14",
+                            "ts-node":  "^10.9.2",
+                            "tsx":  "^4.22.4",
+                            "typescript":  "^6.0.3"
+                        }
 }

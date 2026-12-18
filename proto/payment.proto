@@ -1,0 +1,14 @@
+﻿syntax = "proto3";
+package fashion.payment.v1;
+service PaymentGateway {
+  rpc CreatePaymentIntent (CreatePaymentIntentRequest) returns (CreatePaymentIntentResponse);
+}
+message CreatePaymentIntentRequest {
+  string order_uuid = 1;
+  int64 amount_minor_units = 2;
+  string currency = 3;
+}
+message CreatePaymentIntentResponse {
+  string payment_intent_id = 1;
+  string client_secret = 2;
+}

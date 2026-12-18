@@ -1,4 +1,4 @@
-import { up as upUsers, down as downUsers } from './user/001_create_users_table'
+﻿import { up as upUsers, down as downUsers } from './user/001_create_users_table'
 import { up as upCategories, down as downCategories } from './category/002_create_categories_table'
 import { up as upProducts, down as downProducts } from './product/003_create_products_table'
 import { up as upOrders, down as downOrders } from './order/004_create_orders_table'
@@ -7,6 +7,7 @@ import { up as upAddress, down as downAddress } from './Address/006_create_addre
 import { up as upToken, down as downToken } from './token/007_create_token_table'
 import { up as upCart, down as downCart } from './cart/008_create_carts_table'
 import { up as upCartItem, down as downCartItem } from './cartItem/009_create_cartIems_table'
+import { up as upPaymentIntent } from './order/010_add_payment_intent_to_orders'
 
 
 /**
@@ -18,6 +19,7 @@ export const runMigrations = async () : Promise<void> => {
     await upCategories()
     await upProducts()
     await upOrders()
+    await upPaymentIntent()
     await upOrderLines()
     await upAddress()
     await upToken()
