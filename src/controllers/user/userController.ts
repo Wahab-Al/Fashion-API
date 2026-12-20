@@ -1,5 +1,5 @@
 import { Request, response, Response } from "express";
-import { getAllUsersService, getUserByUuidService, updateUserService, deleteUserService } from "../../services/user/userService";
+import { getAllUsersService, getUserByUuidService, updateUserService, deleteUserService, isAdminUserService } from "../../services/user/userService";
 
 
 
@@ -69,13 +69,29 @@ export const getAllUsers = async () : Promise<void> => {
 
 
 // GET /api/users/:uuid
+// SECURITY (C-02): only the profile owner (JWT uuid === requested uuid) or a
+// DB-verified administrator may read a profile. Everyone else — including
+// for malformed or nonexistent UUIDs — gets the same 404 as a missing user,
+// so the response never confirms whether another account exists.
 export const getUserByUuid = async (request: Request, response: Response): Promise<void> => {
   try {
     const uuid  = String(request.params.uuid)
+    const requesterUuid = request.user?.uuid
+
+    if (!requesterUuid) {
+      response.status(404).json({ error: 'User not found' })
+      return
+    }
+
+    if (requesterUuid !== uuid && !(await isAdminUserService(requesterUuid))) {
+      response.status(404).json({ error: 'User not found' })
+      return
+    }
+
     const user = await getUserByUuidService(uuid)
     response.status(200).json({ data: user })
   } catch (error: any) {
-    response.status(404).json({ error: error.message })
+    response.status(404).json({ error: 'User not found' })
   }
 }
 
@@ -87,6 +103,12 @@ export const updateUser = async (request: Request, response: Response): Promise<
     if (request.user?.uuid !== uuid) {
       response.status(403).json({ error: 'Unauthorized' })
       return
+    }
+    // SECURITY (C-01): same guard as PATCH /me — a self-service update must
+    // never carry a role change. The service also refuses to write `role`.
+    if (request.body?.role) {
+      response.status(403).json({ error: 'Action forbidden: Cannot alter account role hierarchy' });
+      return;
     }
     await updateUserService(uuid, request.body)
     response.status(200).json({ message: 'User updated successfully' })
