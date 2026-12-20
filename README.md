@@ -1,5 +1,17 @@
 # Fashion-API
 
+[![Node.js](https://img.shields.io/badge/Node.js-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Express](https://img.shields.io/badge/Express-000000?style=for-the-badge&logo=express&logoColor=white)](https://expressjs.com/)
+[![MySQL](https://img.shields.io/badge/MySQL-4479A1?style=for-the-badge&logo=mysql&logoColor=white)](https://www.mysql.com/)
+[![gRPC](https://img.shields.io/badge/gRPC-244C5A?style=for-the-badge&logo=google&logoColor=white)](https://grpc.io/)
+[![REST API](https://img.shields.io/badge/REST_API-005571?style=for-the-badge)](https://expressjs.com/)
+[![JWT](https://img.shields.io/badge/JWT-000000?style=for-the-badge&logo=jsonwebtokens&logoColor=white)](https://jwt.io/)
+[![Argon2](https://img.shields.io/badge/Argon2-6B4FBB?style=for-the-badge)](https://github.com/P-H-C/phc-winner-argon2)
+[![Zod](https://img.shields.io/badge/Zod-3E67B1?style=for-the-badge)](https://zod.dev/)
+[![Helmet](https://img.shields.io/badge/Helmet-43853D?style=for-the-badge)](https://helmetjs.github.io/)
+[![Docker Compose](https://img.shields.io/badge/Docker_Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://docs.docker.com/compose/)
+
 Fashion's application backend. It owns authentication, products, authoritative order pricing, inventory checks, orders, and payment status. The React storefront uses this REST API; Stripe credentials and PaymentIntent creation live only in Fashion-Payment-Gateway.
 
 ## Payment architecture
