@@ -6,21 +6,38 @@ import { ValidationError } from '../../errors/AppError'
 
 
 // Get all Products
-export const getAllProductsService = async (search = '', limit = 100, offset = 0): Promise<IProduct[]> => {
-  const normalizedSearch = search.trim()
+export const getAllProductsService = async (
+  search = '',
+  limit = 100,
+  offset = 0
+): Promise<IProduct[]> => {
+  const normalizedSearch = search.trim();
+
+  // mysql2 compatibility: send LIMIT/OFFSET as strings.
+  // Values remain parameterized, not interpolated into SQL.
+  const paginationParams = [String(limit), String(offset)];
+
   const [rows] = normalizedSearch
     ? await pool.execute<RowDataPacket[]>(
-      `SELECT * FROM products
-       WHERE LOWER(name) LIKE LOWER(?)
-          OR LOWER(description) LIKE LOWER(?)
-          OR LOWER(slug) LIKE LOWER(?)
-       LIMIT ? OFFSET ?`,
-      [`%${normalizedSearch}%`, `%${normalizedSearch}%`, `%${normalizedSearch}%`, limit, offset]
-    )
-    : await pool.execute<RowDataPacket[]>('SELECT * FROM products LIMIT ? OFFSET ?', [limit, offset])
+        `SELECT * FROM products
+         WHERE LOWER(name) LIKE LOWER(?)
+            OR LOWER(description) LIKE LOWER(?)
+            OR LOWER(slug) LIKE LOWER(?)
+         LIMIT ? OFFSET ?`,
+        [
+          `%${normalizedSearch}%`,
+          `%${normalizedSearch}%`,
+          `%${normalizedSearch}%`,
+          ...paginationParams
+        ]
+      )
+    : await pool.execute<RowDataPacket[]>(
+        'SELECT * FROM products LIMIT ? OFFSET ?',
+        paginationParams
+      );
 
-  return rows as IProduct[]
-}
+  return rows as IProduct[];
+};
 
 
 
