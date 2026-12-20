@@ -23,9 +23,14 @@ test('HTTP and product APIs start when payment callback TLS initialization fails
   const errors = []
   const product = { uuid: 'product-test', name: 'Test shirt', price: '12.00' }
   const originalExecute = pool.execute
-  pool.execute = async (sql, ...parameters) => {
-    if (sql.startsWith('SELECT * FROM products')) return [[product], []]
-    return originalExecute.call(pool, sql, ...parameters)
+  const originalQuery = pool.query
+
+  pool.query = async (sql, ...parameters) => {
+    if (sql.startsWith('SELECT * FROM products')) {
+      return [[product], []]
+    }
+
+    return originalQuery.call(pool, sql, ...parameters)
   }
 
   const servers = await startApiServers({
@@ -42,9 +47,9 @@ test('HTTP and product APIs start when payment callback TLS initialization fails
     logger: { log: () => {}, error: (message) => errors.push(message) },
   })
 
-  t.after(() => {
+    t.after(() => {
     servers.shutdown()
-    pool.execute = originalExecute
+    pool.query = originalQuery
   })
 
   assert.deepEqual(calls, ['database', 'migrations', 'callback'])

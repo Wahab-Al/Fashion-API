@@ -32,23 +32,35 @@ const validBody = {
 
 let insertedParams
 let updatedParams
+
 pool.execute = async (sql, params = []) => {
   const s = sql.replace(/\s+/g, ' ').trim()
+
   if (s.startsWith('SELECT id FROM categories WHERE id = ?')) {
     return [params[0] === 7 ? [{ id: 7 }] : [], []]
   }
-  if (s.startsWith('SELECT * FROM products')) {
-    insertedParams = [...params]
-    return [[{ id: 1, name: 'Shirt' }], []]
-  }
+
   if (s.startsWith('INSERT INTO products')) {
     insertedParams = [...params]
     return [{ affectedRows: 1, insertId: 9 }, []]
   }
+
   if (s.startsWith('UPDATE products SET')) {
     updatedParams = [...params]
     return [{ affectedRows: 1 }, []]
   }
+
+  throw new Error(`Unexpected SQL in test fake: ${s}`)
+}
+
+pool.query = async (sql, params = []) => {
+  const s = sql.replace(/\s+/g, ' ').trim()
+
+  if (s.startsWith('SELECT * FROM products')) {
+    insertedParams = [...params]
+    return [[{ id: 1, name: 'Shirt' }], []]
+  }
+
   throw new Error(`Unexpected SQL in test fake: ${s}`)
 }
 

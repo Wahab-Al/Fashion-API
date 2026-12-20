@@ -9,15 +9,24 @@ import { ValidationError } from '../../errors/AppError'
 export const getAllProductsService = async (search = '', limit = 100, offset = 0): Promise<IProduct[]> => {
   const normalizedSearch = search.trim()
   const [rows] = normalizedSearch
-    ? await pool.execute<RowDataPacket[]>(
+  ? await pool.query<RowDataPacket[]>(
       `SELECT * FROM products
        WHERE LOWER(name) LIKE LOWER(?)
           OR LOWER(description) LIKE LOWER(?)
           OR LOWER(slug) LIKE LOWER(?)
        LIMIT ? OFFSET ?`,
-      [`%${normalizedSearch}%`, `%${normalizedSearch}%`, `%${normalizedSearch}%`, limit, offset]
+      [
+        `%${normalizedSearch}%`,
+        `%${normalizedSearch}%`,
+        `%${normalizedSearch}%`,
+        limit,
+        offset
+      ]
     )
-    : await pool.execute<RowDataPacket[]>('SELECT * FROM products LIMIT ? OFFSET ?', [limit, offset])
+  : await pool.query<RowDataPacket[]>(
+      'SELECT * FROM products LIMIT ? OFFSET ?',
+      [limit, offset]
+    )
 
   return rows as IProduct[]
 }
