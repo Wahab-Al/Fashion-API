@@ -25,6 +25,13 @@ test('callback rejects absent and invalid shared credentials', async () => {
   assert.equal(called, false)
 })
 
+test('callback returns a gRPC failure when the payment event was not recorded', async () => {
+  const service = createPaymentStatusService(async () => { throw new Error('database write failed') }, 'test-shared-key-0123456789-abcdef')
+  const result = await invoke(service, event, 'test-shared-key-0123456789-abcdef')
+  assert.equal(result.error.code, grpc.status.INTERNAL)
+  assert.equal(result.response, undefined)
+})
+
 test('maps accepted, malformed and unassociated verified events', async () => {
   const accepted = createPaymentStatusService(async () => ({ accepted: true, duplicate: true }), 'test-shared-key-0123456789-abcdef')
   assert.deepEqual((await invoke(accepted, event, 'test-shared-key-0123456789-abcdef')).response, { accepted: true, duplicate: true })

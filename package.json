@@ -29,7 +29,7 @@
                     "build":  "tsc && node build-runtime.mjs",
                     "start":  "node dist/server.js",
                     "seed:products":  "tsx src/scripts/seedProducts.ts",
-                    "test":  "node --import tsx --test src/config/jwt/cookie.config.test.ts src/services/authentication/authService.test.ts src/services/order/orderInput.test.ts src/services/payment/paymentStatusServer.test.js src/services/payment/paymentGatewayClient.test.js"
+                    "test":  "node --import tsx --test src/config/jwt/cookie.config.test.ts src/services/authentication/authService.test.ts src/services/order/orderInput.test.ts src/services/payment/paymentStatusServer.test.js src/services/payment/paymentGatewayClient.test.js src/serverStartup.test.js"
                 },
     "dependencies":  {
                          "argon2":  "^0.44.0",
