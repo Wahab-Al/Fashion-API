@@ -76,6 +76,31 @@ test('rate-limit env parsing defaults and rejects invalid values', () => {
   }
 })
 
+test('no global sanitization: user text and query pass through unmutated; Helmet still applies', async () => {
+  const app = express()
+  app.set('trust proxy', 0)
+  app.use(express.json())
+  applySecurityMiddleware(app)
+  app.post('/echo', (req, res) => res.json({ body: req.body, query: req.query }))
+  const server = app.listen(0)
+  try {
+    const { port } = server.address()
+    const payload = { name: '<script>alert(1)</script>', tag: '<b>hi</b> & "quotes"' }
+    const res = await fetch(`http://127.0.0.1:${port}/echo?q=<b>x</b>`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    assert.equal(res.status, 200)
+    assert.ok(res.headers.get('content-security-policy'), 'Helmet CSP header still present')
+    const echoed = await res.json()
+    assert.deepEqual(echoed.body, payload, 'body text must be preserved verbatim (no destructive sanitization)')
+    assert.equal(echoed.query.q, '<b>x</b>', 'query text preserved verbatim')
+  } finally {
+    server.close()
+  }
+})
+
 test('applySecurityMiddleware fails fast on invalid rate-limit configuration', () => {
   const previous = process.env.RATE_LIMIT_MAX
   process.env.RATE_LIMIT_MAX = 'not-a-number'

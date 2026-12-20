@@ -101,3 +101,10 @@ test('P2-04: getAllCategories applies bounded pagination', async () => {
   assert.equal(forwarded.name, 'ValidationError')
 })
 
+test('P2 XSS: category img_url allows only http(s)/relative paths', () => {
+  assert.deepEqual(fields(createCategorySchema, { name: 'Shoes', img_url: 'https://cdn.example.com/c.jpg' }), [])
+  assert.deepEqual(fields(createCategorySchema, { name: 'Shoes', img_url: '/img/c.jpg' }), [])
+  assert.equal(fields(createCategorySchema, { name: 'Shoes', img_url: 'javascript:alert(1)' }).includes('img_url'), true)
+  assert.equal(fields(updateCategorySchema, { img_url: '//evil.example.com/c.jpg' }).includes('img_url'), true)
+})
+

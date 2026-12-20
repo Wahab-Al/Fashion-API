@@ -200,3 +200,22 @@ test('P2-04: getAllProducts applies bounded pagination and rejects bad values', 
   }
 })
 
+test('P2 XSS: URL fields allow only http(s) or relative paths', () => {
+  for (const url of ['./products/x.jpg', '/products/x.jpg', 'products/x.jpg', 'http://cdn.example.com/x.png', 'https://cdn.example.com/x.png?a=1']) {
+    const r = createProductSchema.safeParse({ ...validBody, img_url: url, sub_img_url: url })
+    assert.equal(r.success, true, url)
+  }
+  for (const url of ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'data:text/html;base64,PHNjcmlwdD4=', 'data:image/svg+xml,<svg onload=alert(1)>', '//evil.example.com/x.png', 'ftp://example.com/x.png', 'java\tscript:alert(1)', 'https://exa mple.com/x.png']) {
+    const r = createProductSchema.safeParse({ ...validBody, img_url: url })
+    assert.equal(r.success, false, url)
+    assert.ok(r.error.issues.some((i) => i.path.join('.') === 'img_url'), url)
+  }
+})
+
+test('P2 XSS: markup-like product text is stored literally, never mutated', async () => {
+  const literal = '<script>alert(1)</script> & "quotes"'
+  const res = await callController(createProduct, { body: { ...validBody, name: literal } })
+  assert.equal(res.statusCode, 201)
+  assert.equal(insertedParams[2], literal, 'name reaches INSERT verbatim (escaping is the frontend\'s output layer)')
+})
+

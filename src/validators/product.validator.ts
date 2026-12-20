@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { urlOrRelativePath } from './url'
 
 // P2-02A product validation. Limits mirror the products migration (003):
 // name/slug/description VARCHAR(100/255/255), price & old_price
@@ -24,8 +25,8 @@ export const createProductSchema = z.object({
   slug: z.string().max(255).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug must be lowercase kebab-case'),
   category_id: z.number().int().positive().max(2147483647),
   rating: rating().nullable().optional(),
-  img_url: z.string().max(500).nullable().optional(),
-  sub_img_url: z.string().max(500).nullable().optional(),
+  img_url: urlOrRelativePath(500).nullable().optional(),
+  sub_img_url: urlOrRelativePath(500).nullable().optional(),
 })
 
 // PATCH: partial update. category_id is POST-only and stripped here;
@@ -39,6 +40,6 @@ export const updateProductSchema = z.object({
   number_in_stock: z.number().int().min(0).max(2147483647).optional(),
   slug: z.string().max(255).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug must be lowercase kebab-case').optional(),
   rating: rating().nullable().optional(),
-  img_url: z.string().max(500).nullable().optional(),
-  sub_img_url: z.string().max(500).nullable().optional(),
+  img_url: urlOrRelativePath(500).nullable().optional(),
+  sub_img_url: urlOrRelativePath(500).nullable().optional(),
 })

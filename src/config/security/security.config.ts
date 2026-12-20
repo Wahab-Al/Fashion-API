@@ -1,10 +1,7 @@
-import { Application, Request, RequestHandler } from "express";
+import { Application, Request } from "express";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
-import xss from 'xss-clean';
 import hpp from "hpp";
-
-const xssMiddleware = xss()
 
 /**
  * Strict positive-integer env parsing (P2-03): an explicitly set but
@@ -32,17 +29,11 @@ export function parsePositiveIntEnv(name: string, fallback: number, env: NodeJS.
  * behind this configuration expecting global limits.
  */
 
-// Express 5 exposes req.query as a getter; xss-clean 0.1.x rewrites it.
-const express5CompatibleXss: RequestHandler = (request, response, next) => {
-  Object.defineProperty(request, 'query', {
-    configurable: true,
-    enumerable: true,
-    writable: true,
-    value: request.query
-  })
-
-  xssMiddleware(request, response, next)
-}
+// NOTE (P2 XSS architecture): no global input sanitization middleware.
+// User-controlled text is stored verbatim (never destructively mutated);
+// XSS defence is boundary validation (Zod schemas + URL protocol
+// allowlists), Helmet security headers/CSP, parameterized SQL, and
+// output encoding by the React frontend (which never renders raw HTML).
 
 const skipLocalDevelopmentRateLimit = (request: Request): boolean => {
   if (process.env.NODE_ENV === 'production') return false
@@ -87,9 +78,6 @@ export const applySecurityMiddleware = (app: Application) : void =>{
 
   // Auth routes stricter limit — 10 requests per 15 minutes
   app.use('/api/auth', authLimiter)
-
-  // XSS input sanitization
-  app.use(express5CompatibleXss)
 
   // HTTP parameter pollution
   app.use(hpp())
