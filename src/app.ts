@@ -14,6 +14,10 @@ import { applySecurityMiddleware } from './config/security/security.config'
 
 export type PaymentCallbackStatus = 'starting' | 'available' | 'unavailable'
 
+class CorsOriginForbiddenError extends Error {
+  readonly status = 403
+}
+
 const app = express()
 let paymentCallbackStatus: PaymentCallbackStatus = 'starting'
 
@@ -21,7 +25,7 @@ export const setPaymentCallbackStatus = (status: PaymentCallbackStatus): void =>
   paymentCallbackStatus = status
 }
 
-const configuredOrigins = (process.env.CORS_ORIGINS ?? 'http://localhost:5173')
+const configuredOrigins = (process.env.CORS_ORIGINS ?? 'http://localhost:5173,https://fashion-storefront.netlify.app')
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean)
@@ -40,7 +44,7 @@ app.use(cors({
       return
     }
 
-    callback(new Error('Origin is not allowed by CORS'))
+    callback(new CorsOriginForbiddenError('Origin is not allowed by CORS'))
   },
   credentials: true
 }))
@@ -63,5 +67,15 @@ app.use('/api/products', productRouter)
 app.use('/api/orders', orderRouter)
 app.use('/api/auth', tokenRouter)
 app.use('/api/cart', cartRouter)
+
+// CORS rejects disallowed browser origins through Express error middleware.
+// Return a clear 403 while leaving unrelated errors to Express's normal handler.
+app.use((error: unknown, _request: express.Request, response: express.Response, next: express.NextFunction) => {
+  if (error instanceof CorsOriginForbiddenError) {
+    response.status(error.status).json({ error: 'Origin is not allowed by CORS' })
+    return
+  }
+  next(error)
+})
 
 export default app

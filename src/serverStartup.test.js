@@ -8,6 +8,7 @@ process.env.DB_PASSWORD = 'not-a-real-password'
 process.env.JWT_SECRET = 'test-jwt-secret-not-for-production'
 process.env.PAYMENT_GRPC_API_KEY = 'test-shared-key-0123456789-abcdef'
 process.env.NODE_ENV = 'test'
+process.env.CORS_ORIGINS = 'https://fashion-storefront.netlify.app'
 
 const [{ startApiServers }, appModule, databaseModule] = await Promise.all([
   import('./serverStartup.ts'),
@@ -59,4 +60,23 @@ test('HTTP and product APIs start when payment callback TLS initialization fails
   const productsResponse = await fetch(`http://127.0.0.1:${address.port}/api/products`)
   assert.equal(productsResponse.status, 200)
   assert.deepEqual(await productsResponse.json(), { data: [product] })
+
+  const netlifyResponse = await fetch(`http://127.0.0.1:${address.port}/api/products`, {
+    headers: { Origin: 'https://fashion-storefront.netlify.app' },
+  })
+  assert.equal(netlifyResponse.status, 200)
+  assert.equal(netlifyResponse.headers.get('access-control-allow-origin'), 'https://fashion-storefront.netlify.app')
+  assert.equal(netlifyResponse.headers.get('access-control-allow-credentials'), 'true')
+
+  const localhostResponse = await fetch(`http://127.0.0.1:${address.port}/api/products`, {
+    headers: { Origin: 'http://localhost:5173' },
+  })
+  assert.equal(localhostResponse.status, 200)
+  assert.equal(localhostResponse.headers.get('access-control-allow-origin'), 'http://localhost:5173')
+
+  const unauthorizedResponse = await fetch(`http://127.0.0.1:${address.port}/api/products`, {
+    headers: { Origin: 'https://untrusted.example' },
+  })
+  assert.equal(unauthorizedResponse.status, 403)
+  assert.deepEqual(await unauthorizedResponse.json(), { error: 'Origin is not allowed by CORS' })
 })
