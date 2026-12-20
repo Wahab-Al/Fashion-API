@@ -5,11 +5,40 @@ import * as protoLoader from '@grpc/proto-loader'
 import crypto from 'node:crypto'
 import { recordPaymentEvent, PaymentEventInputError, PaymentEventOrderMismatchError } from './paymentEventService'
 
-const apiKey = process.env.PAYMENT_GRPC_API_KEY?.trim()
+/**
+ * Callback-server hardening knobs (master remediation).
+ * - Key: PAYMENT_CALLBACK_API_KEY may differ from the outbound
+ *   PAYMENT_GRPC_API_KEY (direction separation); falls back to the
+ *   shared key for backwards compatibility.
+ * - Bind: PAYMENT_STATUS_GRPC_BIND_ADDRESS (default 0.0.0.0 for private-
+ *   network reachability between services — this listener must never be
+ *   exposed on a public ingress; restrict to 127.0.0.1/private ranges in
+ *   the deployment topology).
+ * - mTLS: PAYMENT_STATUS_GRPC_REQUIRE_CLIENT_CERT=true additionally
+ *   requires a CA (PAYMENT_STATUS_GRPC_CA_CERT_PATH/_PEM) and presents
+ *   verified client certificates from the gateway.
+ */
+export const resolveCallbackApiKey = (env: NodeJS.ProcessEnv = process.env): string | undefined =>
+  env.PAYMENT_CALLBACK_API_KEY?.trim() || env.PAYMENT_GRPC_API_KEY?.trim() || undefined
+
+export const resolveCallbackBindAddress = (env: NodeJS.ProcessEnv = process.env): string => {
+  const bind = env.PAYMENT_STATUS_GRPC_BIND_ADDRESS?.trim()
+  if (bind !== undefined && (!bind || /\s/.test(bind))) {
+    throw new Error('PAYMENT_STATUS_GRPC_BIND_ADDRESS is invalid')
+  }
+  return bind ?? '0.0.0.0'
+}
+
+export const parseRequireClientCert = (env: NodeJS.ProcessEnv = process.env): boolean =>
+  env.PAYMENT_STATUS_GRPC_REQUIRE_CLIENT_CERT === 'true'
+
+const apiKey = resolveCallbackApiKey()
 const tls = process.env.PAYMENT_STATUS_GRPC_TLS === 'true'
+const requireClientCert = parseRequireClientCert()
+const bindAddress = resolveCallbackBindAddress()
 const port = Number(process.env.PAYMENT_STATUS_GRPC_PORT || 50052)
-if (!apiKey) throw new Error('PAYMENT_GRPC_API_KEY is required for payment status callbacks')
-if (Buffer.byteLength(apiKey, 'utf8') < 32) throw new Error('PAYMENT_GRPC_API_KEY must be at least 32 bytes')
+if (!apiKey) throw new Error('PAYMENT_GRPC_API_KEY (or PAYMENT_CALLBACK_API_KEY) is required for payment status callbacks')
+if (Buffer.byteLength(apiKey, 'utf8') < 32) throw new Error('Payment callback API key must be at least 32 bytes')
 if (process.env.NODE_ENV === 'production' && !tls) throw new Error('PAYMENT_STATUS_GRPC_TLS=true is required in production')
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PAYMENT_STATUS_GRPC_PORT is invalid')
 
@@ -54,11 +83,19 @@ export const startPaymentStatusServer = async (): Promise<grpc.Server> => {
     const readPem = (pem: string | undefined, filePath: string | undefined): Buffer => pem
       ? Buffer.from(pem.replace(/\\n/g, '\n'))
       : fs.readFileSync(filePath!)
-    credentials = grpc.ServerCredentials.createSsl(null, [{ cert_chain: readPem(certPem, certPath), private_key: readPem(keyPem, keyPath) }], false)
+    let rootCerts: Buffer | null = null
+    if (requireClientCert) {
+      const caPem = process.env.PAYMENT_STATUS_GRPC_CA_CERT_PEM
+      const caPath = process.env.PAYMENT_STATUS_GRPC_CA_CERT_PATH
+      if (!caPem && !caPath) throw new Error('PAYMENT_STATUS_GRPC_CA_CERT_PEM or _PATH is required when client certificates are required')
+      rootCerts = readPem(caPem, caPath)
+    }
+    credentials = grpc.ServerCredentials.createSsl(rootCerts, [{ cert_chain: readPem(certPem, certPath), private_key: readPem(keyPem, keyPath) }], requireClientCert)
   } else {
+    if (requireClientCert) throw new Error('PAYMENT_STATUS_GRPC_REQUIRE_CLIENT_CERT requires TLS')
     credentials = grpc.ServerCredentials.createInsecure()
   }
-  await new Promise<void>((resolve, reject) => server.bindAsync(`0.0.0.0:${port}`, credentials, (error) => {
+  await new Promise<void>((resolve, reject) => server.bindAsync(`${bindAddress}:${port}`, credentials, (error) => {
     if (error) reject(error)
     else resolve()
   }))

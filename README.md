@@ -54,6 +54,8 @@ Fashion-API and Fashion-Payment-Gateway must be in the same Railway project/envi
 
 Before rollout, apply the idempotent schema migration adding `orders.payment_status` and `payment_webhook_events`, start this API's gRPC callback server, then roll out the Gateway and configure Stripe's webhook endpoint. Do not mark an order paid from a browser success route.
 
+Rate limiting uses express-rate-limit's in-process MemoryStore, which is correct for a **single application replica only** (counters reset on restart and are not shared across instances) — do not scale replicas without a shared store. Behind a reverse proxy, set `TRUST_PROXY_HOPS` to the verified number of trusted hops (required in production, startup fails if missing/invalid; development defaults to 0) so IP-based limits key on the real client instead of the proxy.
+
 ## Ownership protections
 
 - User order reads are scoped to the authenticated user.

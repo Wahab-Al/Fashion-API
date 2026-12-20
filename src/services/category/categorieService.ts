@@ -7,8 +7,8 @@ import { v7 as uuid7 } from "uuid";
 //#region Category Service
 
 // Get all categories
-export const getAllCategoriesService = async () : Promise<ICategory[]> => {
-  const [rows] = await pool.execute('SELECT * FROM categories')
+export const getAllCategoriesService = async (limit = 100, offset = 0) : Promise<ICategory[]> => {
+  const [rows] = await pool.execute('SELECT * FROM categories LIMIT ? OFFSET ?', [limit, offset])
   return rows as ICategory[]
 }
 

@@ -1,4 +1,6 @@
-import { Request, response, Response } from "express";
+import { NextFunction, Request, Response } from "express";
+import { NotFoundError } from "../../errors/AppError";
+import { parsePaginationParams } from "../../validators/pagination.validator";
 import { getAllUsersService, getUserByUuidService, updateUserService, deleteUserService, isAdminUserService } from "../../services/user/userService";
 
 
@@ -6,18 +8,18 @@ import { getAllUsersService, getUserByUuidService, updateUserService, deleteUser
 //#region User controller in User Dashboard (Customer Self-Management Controllers)
 
 // GET /api/users/me
-export const getMyProfile = async (request: Request, response: Response): Promise<void> => {
+export const getMyProfile = async (request: Request, response: Response, next: NextFunction): Promise<void> => {
   try {
     const uuid = request.user?.uuid!;
     const user = await getUserByUuidService(uuid);
     response.status(200).json({ data: user });
   } catch (error: any) {
-    response.status(404).json({ error: error.message });
+    next(new NotFoundError('User not found'));
   }
 };
 
 // PATCH /api/users/me
-export const updateMyProfile = async (request: Request, response: Response): Promise<void> => {
+export const updateMyProfile = async (request: Request, response: Response, next: NextFunction): Promise<void> => {
   try {
     const uuid = request.user?.uuid!;
     
@@ -25,16 +27,20 @@ export const updateMyProfile = async (request: Request, response: Response): Pro
       response.status(403).json({ error: 'Action forbidden: Cannot alter account role hierarchy' });
       return;
     }
+    if (request.body.password) {
+      response.status(403).json({ error: 'Action forbidden: Cannot change password via profile update' });
+      return;
+    }
 
     await updateUserService(uuid, request.body);
     response.status(200).json({ message: 'Your profile has been updated successfully' });
   } catch (error: any) {
-    response.status(500).json({ error: error.message });
+    next(error);
   }
 };
 
 // DELETE /api/users/me
-export const deleteMyAccount = async (request: Request, response: Response): Promise<void> => {
+export const deleteMyAccount = async (request: Request, response: Response, next: NextFunction): Promise<void> => {
   try {
     const uuid = request.user?.uuid!;
     await deleteUserService(uuid);
@@ -47,7 +53,7 @@ export const deleteMyAccount = async (request: Request, response: Response): Pro
 
     response.status(200).json({ message: 'Your e-commerce account has been permanently terminated' });
   } catch (error: any) {
-    response.status(500).json({ error: error.message });
+    next(error);
   }
 };
 
@@ -57,13 +63,17 @@ export const deleteMyAccount = async (request: Request, response: Response): Pro
 
 //#region User Controller in Admin Dashboard
 
-// GET /api/users
-export const getAllUsers = async () : Promise<void> => {
+// GET /api/users (admin only — enforced by adminMiddleware on the route)
+// Phase 1 (A-02): use the actual Express handler parameters. This previously
+// called methods on the imported express `response` singleton instead of
+// the per-request response object.
+export const getAllUsers = async (_request: Request, response: Response, next: NextFunction) : Promise<void> => {
   try {
-    const users = await getAllUsersService()
+    const { limit, offset } = parsePaginationParams(_request.query)
+    const users = await getAllUsersService(limit, offset)
     response.status(200).json({data: users})
   } catch (error: any) {
-    response.status(500).json({error: error.message})
+    next(error)
   }
 }
 
@@ -97,7 +107,7 @@ export const getUserByUuid = async (request: Request, response: Response): Promi
 
 
 // PATCH /api/users/:uuid
-export const updateUser = async (request: Request, response: Response): Promise<void> => {
+export const updateUser = async (request: Request, response: Response, next: NextFunction): Promise<void> => {
   try {
     const { uuid } = request.params
     if (request.user?.uuid !== uuid) {
@@ -110,16 +120,20 @@ export const updateUser = async (request: Request, response: Response): Promise<
       response.status(403).json({ error: 'Action forbidden: Cannot alter account role hierarchy' });
       return;
     }
+    if (request.body?.password) {
+      response.status(403).json({ error: 'Action forbidden: Cannot change password via profile update' });
+      return;
+    }
     await updateUserService(uuid, request.body)
     response.status(200).json({ message: 'User updated successfully' })
   } catch (error: any) {
-    response.status(500).json({ error: error.message })
+    next(error)
   }
 }
 
 
 // DELETE /api/users/:uuid
-export const deleteUser = async (request: Request, response: Response): Promise<void> => {
+export const deleteUser = async (request: Request, response: Response, next: NextFunction): Promise<void> => {
   try {
     const { uuid } = request.params
     if (request.user?.uuid !== uuid) {
@@ -129,7 +143,7 @@ export const deleteUser = async (request: Request, response: Response): Promise<
     await deleteUserService(uuid)
     response.status(200).json({ message: 'User deleted successfully' })
   } catch (error: any) {
-    response.status(500).json({ error: error.message })
+    next(error)
   }
 }
 

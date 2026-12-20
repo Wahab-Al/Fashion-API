@@ -1,16 +1,17 @@
-import { Request, Response } from "express";
+import { NextFunction, Request, Response } from "express";
+import { ConflictError } from "../../errors/AppError";
 import { registerService, loginService } from "../../services/authentication/authService";
 import jwt, { SignOptions } from 'jsonwebtoken'
 import pool from '../../config/database/db'
 import { RowDataPacket } from 'mysql2'
 import { jwtConfig } from "../../config/jwt/jwt.config";
-import { generateToken, revokeAllUserRefreshTokens, revokeRefreshTokenForUser } from "../../services/token/tokenService";
-import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE, getCookieOptions } from "../../config/jwt/cookie.config";
+import { generateToken, revokeAllUserRefreshTokens, revokeRefreshTokenForUser, findRefreshTokenUser } from "../../services/token/tokenService";
+import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE, ACCESS_TOKEN_MAX_AGE_MS, REFRESH_TOKEN_MAX_AGE_MS, getCookieOptions } from "../../config/jwt/cookie.config";
 
 
 
 // register controller:
-export const register = async (request: Request, response: Response) : Promise<void> =>{
+export const register = async (request: Request, response: Response, next: NextFunction) : Promise<void> =>{
   try {
     const { name, surname, email, password } = request.body
     if(!name || !surname || !email || !password ){
@@ -28,7 +29,7 @@ export const register = async (request: Request, response: Response) : Promise<v
     const accessToken = jwt.sign(
       { uuid: result.user.uuid, role: result.user.role },
       jwtConfig.secret,
-      { expiresIn: jwtConfig.expiresIn as SignOptions['expiresIn'] }
+      { expiresIn: jwtConfig.expiresIn as SignOptions['expiresIn'], issuer: jwtConfig.issuer, audience: jwtConfig.audience }
     )
 
     const [rows] = await pool.execute<RowDataPacket[]>(
@@ -44,32 +45,28 @@ export const register = async (request: Request, response: Response) : Promise<v
 
     const userAgent = request.headers['user-agent'] || 'unknown'
     const refreshToken = await generateToken(userId, 'refresh', userAgent)
-    response.cookie(ACCESS_TOKEN_COOKIE, accessToken, getCookieOptions(15 * 60 * 1000))
-    response.cookie(REFRESH_TOKEN_COOKIE, refreshToken, getCookieOptions(7 * 24 * 60 * 60 * 1000, '/api/auth'))
+    response.cookie(ACCESS_TOKEN_COOKIE, accessToken, getCookieOptions(ACCESS_TOKEN_MAX_AGE_MS))
+    response.cookie(REFRESH_TOKEN_COOKIE, refreshToken, getCookieOptions(REFRESH_TOKEN_MAX_AGE_MS, '/api/auth'))
 
 
     response.status(201).json({ message: 'User registered successfully', data: result})
   } catch (error: unknown) {
-    // Keep expected uniqueness conflicts useful to clients without exposing SQL errors.
-    if (error instanceof Error && error.message === 'Email already registered') {
-      response.status(409).json({ error: 'Email already registered' })
-      return
-    }
+    // Uniqueness race at INSERT time (service pre-check covers the common
+    // path with a typed ConflictError): map the DB code to the same safe
+    // 409 without exposing SQL details. Everything else is delegated.
     const databaseError = error as { code?: string; errno?: number }
     if (databaseError?.code === 'ER_DUP_ENTRY' || databaseError?.errno === 1062) {
-      response.status(409).json({ error: 'Email already registered' })
+      next(new ConflictError('Email already registered'))
       return
     }
-    // Never return database/schema details in a public authentication response.
-    console.error('Registration failed due to an internal error')
-    response.status(500).json({ error: 'Registration failed. Please try again later.' })
+    next(error)
   }
 }
 
 
 
 // login controller:
-export const login = async (request: Request, response: Response): Promise<void> => {
+export const login = async (request: Request, response: Response, next: NextFunction): Promise<void> => {
   try {
     const { email, password } = request.body
     if (!email || !password) {
@@ -88,7 +85,7 @@ export const login = async (request: Request, response: Response): Promise<void>
     const accessToken = jwt.sign(
       { uuid: userUuid, role: result.user.role },
       jwtConfig.secret,
-      { expiresIn: jwtConfig.expiresIn as SignOptions['expiresIn'] }
+      { expiresIn: jwtConfig.expiresIn as SignOptions['expiresIn'], issuer: jwtConfig.issuer, audience: jwtConfig.audience }
     )
 
     const [rows] = await pool.execute<RowDataPacket[]>(
@@ -105,55 +102,63 @@ export const login = async (request: Request, response: Response): Promise<void>
     const userAgent = request.headers['user-agent'] || 'unknown'
     const refreshToken = await generateToken(userId, 'refresh', userAgent)
 
-    response.cookie(ACCESS_TOKEN_COOKIE, accessToken, getCookieOptions(15 * 60 * 1000))
-    response.cookie(REFRESH_TOKEN_COOKIE, refreshToken, getCookieOptions(7 * 24 * 60 * 60 * 1000, '/api/auth'))
+    response.cookie(ACCESS_TOKEN_COOKIE, accessToken, getCookieOptions(ACCESS_TOKEN_MAX_AGE_MS))
+    response.cookie(REFRESH_TOKEN_COOKIE, refreshToken, getCookieOptions(REFRESH_TOKEN_MAX_AGE_MS, '/api/auth'))
 
     response.status(200).json({ message: 'Login successful', data: { user: result.user } })
 
   } catch (error: unknown) {
-    if (error instanceof Error && error.message === 'Invalid email or password') {
-      response.status(401).json({ error: 'Invalid email or password' })
-      return
-    }
-    console.error('Login failed due to an internal error')
-    response.status(500).json({ error: 'Authentication failed. Please try again later.' })
+    next(error)
   }
 }
 
 
 
 // logout controller
-export const logout = async (request: Request, response: Response): Promise<void> => {
+// Phase 1 (I-03): works after the access token has expired. The route uses
+// optionalAuthMiddleware, so request.user may be absent; the presented
+// refresh token is then authenticated against the DB (findRefreshTokenUser)
+// and revoked. Possession of the HttpOnly refresh cookie is the credential.
+export const logout = async (request: Request, response: Response, next: NextFunction): Promise<void> => {
   try {
     const refreshToken = request.cookies?.[REFRESH_TOKEN_COOKIE];
-    const userUuid = request.user?.uuid;
 
-    if (!userUuid || !refreshToken) {
+    if (!refreshToken) {
       response.status(401).json({ error: 'Unauthorized: Missing session tokens' });
       return;
     }
 
-    await revokeRefreshTokenForUser(refreshToken, userUuid);
+    const owner = await findRefreshTokenUser(refreshToken);
+    if (!owner) {
+      response.status(401).json({ error: 'Unauthorized: Invalid or expired session' });
+      return;
+    }
+
+    await revokeRefreshTokenForUser(refreshToken, owner.userUuid);
 
     response.clearCookie(ACCESS_TOKEN_COOKIE, getCookieOptions(0));
     response.clearCookie(REFRESH_TOKEN_COOKIE, getCookieOptions(0, '/api/auth'));
 
     response.status(200).json({ message: 'Logged out successfully from this device' });
   } catch (error: unknown) {
-    if (error instanceof Error) {
-      response.status(500).json({ error: error.message });
-      return;
-    }
-    response.status(500).json({ error: 'Internal Server Error' });
+    next(error);
   }
 };
 
 
 
 //logoutAll controller
-export const logoutAll = async (request: Request, response: Response): Promise<void> => {
+// Phase 1 (I-03): identity comes from a still-valid access token when
+// present, otherwise from the presented refresh token's owner.
+export const logoutAll = async (request: Request, response: Response, next: NextFunction): Promise<void> => {
   try {
-    const userUuid = request.user?.uuid;
+    let userUuid = request.user?.uuid;
+
+    if (!userUuid) {
+      const refreshToken = request.cookies?.[REFRESH_TOKEN_COOKIE];
+      const owner = refreshToken ? await findRefreshTokenUser(refreshToken) : null;
+      userUuid = owner?.userUuid;
+    }
 
     if (!userUuid) {
       response.status(401).json({ error: 'Unauthorized operational state' });
@@ -167,10 +172,6 @@ export const logoutAll = async (request: Request, response: Response): Promise<v
 
     response.status(200).json({ message: 'Logged out successfully from all devices' });
   } catch (error: unknown) {
-    if (error instanceof Error) {
-      response.status(500).json({ error: error.message });
-      return;
-    }
-    response.status(500).json({ error: 'Internal Server Error' });
+    next(error);
   }
 };

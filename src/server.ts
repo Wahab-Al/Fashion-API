@@ -3,10 +3,10 @@ import { testConnection } from './config/database/db'
 import { runMigrations } from './migrations/index'
 import { closePaymentGatewayClient } from './services/payment/paymentGatewayClient'
 import { startApiServers } from './serverStartup'
-
-const PORT: number = process.env.PORT ? Number(process.env.PORT) : 5000
+import { validateEnvironment } from './config/env'
 
 const start = async (): Promise<void> => {
+  const { port: PORT } = validateEnvironment()
   const servers = await startApiServers({
     app,
     port: PORT,

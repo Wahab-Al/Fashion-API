@@ -2,8 +2,25 @@ import pool from "../../config/database/db";
 import argon2 from "argon2";
 import { v7 as uuidv7 } from 'uuid'
 import { IUser } from "../../interfaces/IUser";
+import { ConflictError, UnauthorizedError } from "../../errors/AppError";
 
 type RegistrationData = Pick<IUser, 'name' | 'surname' | 'email' | 'password'>
+
+// Explicit Argon2id parameters (OWASP-recommended interactive profile).
+// Verification reads parameters from the stored PHC hash, so existing
+// password hashes remain valid after this change.
+export const ARGON2_OPTIONS = {
+  type: argon2.argon2id,
+  memoryCost: 19456,
+  timeCost: 2,
+  parallelism: 1,
+} as const
+
+// Dummy hash verified on the unknown-email path so login timing does not
+// reveal whether an account exists (response-shape equalization).
+let dummyHashPromise: Promise<string> | undefined
+const getDummyPasswordHash = (): Promise<string> =>
+  (dummyHashPromise ??= argon2.hash('dummy-password-for-timing-equalization', ARGON2_OPTIONS))
 
 //#region Authentication Service
 
@@ -16,10 +33,10 @@ export const registerService = async (userData: RegistrationData)
   )
 
   if ((rows as unknown[]).length > 0) {
-    throw new Error('Email already registered')
+    throw new ConflictError('Email already registered')
   }
 
-  const hashedPassword = await argon2.hash(password)
+  const hashedPassword = await argon2.hash(password, ARGON2_OPTIONS)
   const uuid = uuidv7()
 
   // Session tokens are persisted separately in the tokens table as hashes.
@@ -42,13 +59,15 @@ export const loginService = async (email: string, password: string)
 
   const users = rows as IUser[]
   if (users.length === 0) {
-    throw new Error('Invalid email or password')
+    // Equalize timing with the wrong-password path (still generic 401).
+    await argon2.verify(await getDummyPasswordHash(), password).catch(() => false)
+    throw new UnauthorizedError('Invalid email or password')
   }
 
   const user = users[0]
   const isValidPassword = await argon2.verify(user.password, password)
   if (!isValidPassword) {
-    throw new Error('Invalid email or password')
+    throw new UnauthorizedError('Invalid email or password')
   }
 
   return {

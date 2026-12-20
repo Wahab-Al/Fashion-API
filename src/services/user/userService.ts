@@ -5,9 +5,10 @@ import { RowDataPacket } from 'mysql2'
 //#region User Service
 
 // Get all users from DB
-export const getAllUsersService = async (): Promise<Partial<IUser>[]> => {
+export const getAllUsersService = async (limit = 100, offset = 0): Promise<Partial<IUser>[]> => {
   const [rows] = await pool.execute(
-    'SELECT uuid, name, surname, email, role, created_at, updated_at FROM users'
+    'SELECT uuid, name, surname, email, role, created_at, updated_at FROM users LIMIT ? OFFSET ?',
+    [limit, offset]
   )
   return rows as Partial<IUser>[]
 }

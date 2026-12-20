@@ -36,8 +36,8 @@ export const adminMiddleware = async (request: Request, response: Response, next
     }
 
     next()
-  } catch (error: any) {
-    response.status(500).json({ error: error.message })
+  } catch (error: unknown) {
+    next(error)
   }
 }
 

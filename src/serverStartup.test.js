@@ -24,7 +24,7 @@ test('HTTP and product APIs start when payment callback TLS initialization fails
   const product = { uuid: 'product-test', name: 'Test shirt', price: '12.00' }
   const originalExecute = pool.execute
   pool.execute = async (sql, ...parameters) => {
-    if (sql === 'SELECT * FROM products') return [[product], []]
+    if (sql.startsWith('SELECT * FROM products')) return [[product], []]
     return originalExecute.call(pool, sql, ...parameters)
   }
 

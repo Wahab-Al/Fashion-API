@@ -37,7 +37,7 @@ export const createAddressService = async (
   const addressUuid = uuidv7()
 
   const [insertedResult] = await pool.execute<ResultSetHeader>(
-    'INSERT INTO addresses (uuid, user_id, zip_code, city, street, state) VALUES (?, ?, ?, ?, ?, ?)', 
+    'INSERT INTO address (uuid, user_id, zip_code, city, street, state) VALUES (?, ?, ?, ?, ?, ?)',
     [addressUuid, userId, data.zip_code, data.city, data.street, data.state]
   )
   if(insertedResult.affectedRows === 0){
@@ -55,7 +55,7 @@ export const createAddressService = async (
 export const updateAddressService = async (uuid: string, data: Omit<IAddress, 'id' | 'user_id'>)
 : Promise<void> => {
   const [rows] = await pool.execute<ResultSetHeader>(
-    `UPDATE addresses SET zip_code = COALESCE(?, zip_code),
+    `UPDATE address SET zip_code = COALESCE(?, zip_code),
     city = COALESCE(?, city),
     street = COALESCE(?, street),
     state = COALESCE(?, state) WHERE uuid = ?
@@ -73,11 +73,11 @@ export const updateAddressService = async (uuid: string, data: Omit<IAddress, 'i
 export const deleteAddressService = async (uuid: string) 
 : Promise<void> => {
   const [rows] = await pool.execute<RowDataPacket[]>(
-    'SELECT id FROM addresses WHERE uuid = ?', [uuid]
+    'SELECT id FROM address WHERE uuid = ?', [uuid]
   )
   if(rows.length === 0){
     throw new Error('address that you search not found')
   }
 
-  await pool.execute<ResultSetHeader>('DELETE FROM addresses WHERE uuid = ?', [uuid])
+  await pool.execute<ResultSetHeader>('DELETE FROM address WHERE uuid = ?', [uuid])
 } 

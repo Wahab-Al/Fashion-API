@@ -6,6 +6,32 @@ import hpp from "hpp";
 
 const xssMiddleware = xss()
 
+/**
+ * Strict positive-integer env parsing (P2-03): an explicitly set but
+ * invalid value is a fatal misconfiguration, never a silent fallback.
+ * Unset/blank keeps the documented default.
+ */
+export function parsePositiveIntEnv(name: string, fallback: number, env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env[name]?.trim()
+  if (!raw) return fallback
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(`Invalid ${name} "${raw}": expected a positive integer`)
+  }
+  const value = Number(raw)
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new Error(`Invalid ${name} "${raw}": expected a positive safe integer`)
+  }
+  return value
+}
+
+/**
+ * NOTE (P2-03): both limiters use express-rate-limit's default in-process
+ * MemoryStore. That is correct for a SINGLE application replica only —
+ * counters are per-process and reset on restart. Multi-instance
+ * deployment requires a shared store (e.g. Redis); do not scale replicas
+ * behind this configuration expecting global limits.
+ */
+
 // Express 5 exposes req.query as a getter; xss-clean 0.1.x rewrites it.
 const express5CompatibleXss: RequestHandler = (request, response, next) => {
   Object.defineProperty(request, 'query', {
@@ -37,7 +63,7 @@ export const applySecurityMiddleware = (app: Application) : void =>{
 
   const limiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: Number(process.env.RATE_LIMIT_MAX) || 100,
+    max: parsePositiveIntEnv('RATE_LIMIT_MAX', 100),
     skip: skipLocalDevelopmentRateLimit,
     message: {
       error: 'Too many requests, please try again later'
@@ -52,7 +78,7 @@ export const applySecurityMiddleware = (app: Application) : void =>{
   // Brute force protection — 100 requests per 15 minutes per IP
   const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: Number(process.env.AUTH_RATE_LIMIT_MAX) || 10,
+    max: parsePositiveIntEnv('AUTH_RATE_LIMIT_MAX', 10),
     skip: skipLocalDevelopmentRateLimit,
     message: { error: 'Too many auth attempts, please try again later' },
     standardHeaders: true,

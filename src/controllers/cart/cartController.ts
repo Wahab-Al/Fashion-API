@@ -1,4 +1,4 @@
-import { Request, Response } from "express";
+import { NextFunction, Request, Response } from "express";
 import { getCartWithItemsService, addItemToCartService, updateCartItemService,
   removeItemFromCartService, clearCartService, CartItemNotFoundError } from "../../services/cart/cartService";
 
@@ -39,7 +39,7 @@ function parseQuantity(value: unknown): number | null {
  * @param request - Express request object containing user authentication data.
  * @param response - Express response object to send back the cart details.
  */
-export const getCart = async (request: Request, response: Response) : Promise<void> =>{
+export const getCart = async (request: Request, response: Response, next: NextFunction) : Promise<void> =>{
   try {
     const userUuid = request.user?.uuid
     if(!userUuid || !UUID_REGEX.test(userUuid)){
@@ -49,7 +49,7 @@ export const getCart = async (request: Request, response: Response) : Promise<vo
     const result = await getCartWithItemsService(userUuid)
     response.status(200).json({ data: result })
   } catch (error: any) {
-    response.status(500).json({ error: 'Internal server error' });
+    next(error);
   }
 }
 
@@ -60,7 +60,7 @@ export const getCart = async (request: Request, response: Response) : Promise<vo
  * @param request - Express request containing product payload and quantity.
  * @param response - Express response object indicating operation outcome.
  */
-export const addItemToCart = async (request: Request, response: Response) : Promise<void> => {
+export const addItemToCart = async (request: Request, response: Response, next: NextFunction) : Promise<void> => {
   try {
     const userUuid = request.user?.uuid
     const { product_uuid, quantity } = request.body
@@ -87,7 +87,7 @@ export const addItemToCart = async (request: Request, response: Response) : Prom
       response.status(409).json({ error: error.message });
       return;
     }
-    response.status(500).json({ error: 'Internal server error' });
+    next(error);
   }
 }
 
@@ -98,7 +98,7 @@ export const addItemToCart = async (request: Request, response: Response) : Prom
  * @param request - Express request containing item UUID parameter and new quantity.
  * @param response - Express response object confirming the change.
  */
-export const updateCartItem = async (request: Request, response: Response): Promise<void> => {
+export const updateCartItem = async (request: Request, response: Response, next: NextFunction): Promise<void> => {
   try {
     // SECURITY (C-03): identity comes from the verified JWT (authMiddleware),
     // never from client-supplied params/body. The service additionally
@@ -130,7 +130,7 @@ export const updateCartItem = async (request: Request, response: Response): Prom
       response.status(404).json({ error: 'Cart item not found' });
       return;
     }
-    response.status(500).json({ error: 'Internal server error' });
+    next(error);
   }
 }
 
@@ -141,7 +141,7 @@ export const updateCartItem = async (request: Request, response: Response): Prom
  * @param request - Express request targeting the item UUID to delete.
  * @param response - Express response confirming the deletion.
  */
-export const removeItemFromCart = async (request: Request, response: Response): Promise<void> => {
+export const removeItemFromCart = async (request: Request, response: Response, next: NextFunction): Promise<void> => {
   try {
     // SECURITY (C-03): identity from the verified JWT only; service scopes
     // the DELETE to this user's active cart and reports foreign/missing
@@ -165,7 +165,7 @@ export const removeItemFromCart = async (request: Request, response: Response): 
       response.status(404).json({ error: 'Cart item not found' });
       return;
     }
-    response.status(500).json({ error: 'Internal server error' });
+    next(error);
   }
 };
 
@@ -176,7 +176,7 @@ export const removeItemFromCart = async (request: Request, response: Response): 
  * @param request - Express request recognizing the authenticated owner.
  * @param response - Express response confirming the empty status.
  */
-export const clearCart = async (request: Request, response: Response): Promise<void> => {
+export const clearCart = async (request: Request, response: Response, next: NextFunction): Promise<void> => {
   try {
     const userUuid = request.user?.uuid;
 
@@ -188,6 +188,6 @@ export const clearCart = async (request: Request, response: Response): Promise<v
     await clearCartService(userUuid);
     response.status(200).json({ message: 'Cart cleared successfully' });
   } catch (error: any) {
-    response.status(500).json({ error: 'Internal server error' });
+    next(error);
   }
 }

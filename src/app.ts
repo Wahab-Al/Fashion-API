@@ -11,14 +11,19 @@ import orderRouter from './routes/order/orderRoutes'
 import tokenRouter from './routes/token/tokenRoutes'
 import cartRouter from './routes/cart/cartRoutes'
 import { applySecurityMiddleware } from './config/security/security.config'
+import { parseTrustProxyHops } from './config/security/proxy.config'
+import pool from './config/database/db'
+import { CorsOriginForbiddenError } from './errors/AppError'
+import { notFoundHandler } from './middleware/error/notFoundHandler'
+import { errorHandler } from './middleware/error/errorHandler'
 
 export type PaymentCallbackStatus = 'starting' | 'available' | 'unavailable'
 
-class CorsOriginForbiddenError extends Error {
-  readonly status = 403
-}
-
 const app = express()
+// Trust proxy must be configured before any middleware that reads
+// req.ip (rate limiting in applySecurityMiddleware below). Throws at
+// startup when production configuration is missing/invalid (P2-03).
+app.set('trust proxy', parseTrustProxyHops())
 let paymentCallbackStatus: PaymentCallbackStatus = 'starting'
 
 export const setPaymentCallbackStatus = (status: PaymentCallbackStatus): void => {
@@ -32,6 +37,23 @@ const configuredOrigins = (process.env.CORS_ORIGINS ?? 'http://localhost:5173,ht
 
 app.get('/health', (_request, response) => {
   response.status(200).json({ status: 'ok', paymentCallbacks: paymentCallbackStatus })
+})
+
+/** Readiness (P2-05): distinct from liveness — requires a live DB round-trip. */
+export const checkReadiness = async (
+  executor: Pick<typeof pool, 'execute'> = pool,
+): Promise<boolean> => {
+  try {
+    await executor.execute('SELECT 1')
+    return true
+  } catch {
+    return false
+  }
+}
+
+app.get('/ready', async (_request, response) => {
+  const ready = await checkReadiness()
+  response.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'not ready' })
 })
 
 app.use(cors({
@@ -68,14 +90,9 @@ app.use('/api/orders', orderRouter)
 app.use('/api/auth', tokenRouter)
 app.use('/api/cart', cartRouter)
 
-// CORS rejects disallowed browser origins through Express error middleware.
-// Return a clear 403 while leaving unrelated errors to Express's normal handler.
-app.use((error: unknown, _request: express.Request, response: express.Response, next: express.NextFunction) => {
-  if (error instanceof CorsOriginForbiddenError) {
-    response.status(error.status).json({ error: 'Origin is not allowed by CORS' })
-    return
-  }
-  next(error)
-})
+// Unmatched routes → JSON 404; everything thrown/rejected upstream
+// (including CORS rejections and body-parser failures) → centralized handler.
+app.use(notFoundHandler)
+app.use(errorHandler)
 
 export default app

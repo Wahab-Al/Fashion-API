@@ -1,5 +1,6 @@
 import pool from '../../config/database/db'
 import { ResultSetHeader, RowDataPacket } from 'mysql2'
+import { restoreOrderStock } from '../order/orderService'
 
 const statusMap: Record<string, 'pending' | 'succeeded' | 'failed' | 'canceled'> = {
   PAYMENT_STATUS_PENDING: 'pending',
@@ -64,6 +65,17 @@ export const recordPaymentEvent = async (event: {
         END
        WHERE id = ?`, [next, next, next, order.id],
     )
+    // Phase 1 (A-04): a payment cancellation that moves a still-pending
+    // order to 'cancelled' releases its stock reservation. This runs at
+    // most once per order: duplicate events return above, terminal
+    // statuses never re-enter this branch, and orders already cancelled
+    // by another path (previous status not 'pending') are untouched.
+    // A merely 'failed' payment does NOT restore stock — the same intent
+    // may still succeed on retry; pending-failed orders hold their
+    // reservation until cancelled/expired (no expiry sweeper exists yet).
+    if (next === 'canceled' && order.status === 'pending') {
+      await restoreOrderStock(connection, Number(order.id))
+    }
     await connection.commit()
     return { accepted: true, duplicate: false }
   } catch (error) {

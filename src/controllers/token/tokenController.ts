@@ -1,15 +1,16 @@
-import { Request, Response } from "express";
-import { rotateRefreshToken, revokeAllUserTokens, generateToken, revokeRefreshTokenForUser } from "../../services/token/tokenService";
+import { NextFunction, Request, Response } from "express";
+import { rotateRefreshToken, revokeAllUserTokens, generateToken, revokeRefreshTokenForUser, RefreshTokenReuseError } from "../../services/token/tokenService";
+import { UnauthorizedError } from "../../errors/AppError";
 import jwt, { SignOptions} from "jsonwebtoken";
 import { jwtConfig } from "../../config/jwt/jwt.config";
 import pool from "../../config/database/db";
 import { RowDataPacket } from "mysql2";
-import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE, getCookieOptions } from "../../config/jwt/cookie.config";
+import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE, ACCESS_TOKEN_MAX_AGE_MS, REFRESH_TOKEN_MAX_AGE_MS, getCookieOptions } from "../../config/jwt/cookie.config";
 
 
 
 // POST /auth/referesh
-export const refreshTokens = async (request: Request, response: Response)
+export const refreshTokens = async (request: Request, response: Response, next: NextFunction)
 : Promise<void> => {
   try {
     const oldRefreshToken = request.cookies?.[REFRESH_TOKEN_COOKIE]
@@ -35,19 +36,25 @@ export const refreshTokens = async (request: Request, response: Response)
     const newAccessToken = jwt.sign(
       { uuid, role },
       jwtConfig.secret,
-      { expiresIn: jwtConfig.expiresIn as SignOptions['expiresIn'] }
+      { expiresIn: jwtConfig.expiresIn as SignOptions['expiresIn'], issuer: jwtConfig.issuer, audience: jwtConfig.audience }
     )
 
-    response.cookie(ACCESS_TOKEN_COOKIE, newAccessToken, getCookieOptions(15 * 60 * 1000))
-    response.cookie(REFRESH_TOKEN_COOKIE, newRawToken, getCookieOptions(7 * 24 * 60 * 60 * 1000, '/api/auth'))
+    response.cookie(ACCESS_TOKEN_COOKIE, newAccessToken, getCookieOptions(ACCESS_TOKEN_MAX_AGE_MS))
+    response.cookie(REFRESH_TOKEN_COOKIE, newRawToken, getCookieOptions(REFRESH_TOKEN_MAX_AGE_MS, '/api/auth'))
 
     response.status(200).json({ message: 'Tokens refreshed successfully'})
   } catch (error: unknown) {
-    if(error instanceof Error) {
-      response.status(401).json({ error: error.message })
+    // Preserve the refresh endpoint's 401 semantics: reuse is genericized
+    // centrally; known invalid/expired token errors keep their safe text.
+    if (error instanceof RefreshTokenReuseError) {
+      next(error)
       return
     }
-    response.status(401).json({ error: 'unexpected authentication error' })
+    if (error instanceof Error && (error.message === 'Invalid or revoked token' || error.message === 'Token has expired')) {
+      next(new UnauthorizedError(error.message))
+      return
+    }
+    next(error)
   }
 }
 
@@ -55,7 +62,7 @@ export const refreshTokens = async (request: Request, response: Response)
 
 
 // POST /auth/revoke
-export const revokeRefreshToken = async (request: Request, response: Response): Promise<void> => {
+export const revokeRefreshToken = async (request: Request, response: Response, next: NextFunction): Promise<void> => {
   try {
     const refreshToken = request.cookies?.[REFRESH_TOKEN_COOKIE]
 
@@ -75,11 +82,7 @@ export const revokeRefreshToken = async (request: Request, response: Response): 
 
     response.status(200).json({ message: 'Token revoked successfully' })
   } catch(error: unknown) {
-    if(error instanceof Error) {
-      response.status(500).json({ error: error.message })
-      return
-    }
-    response.status(500).json({ error: 'Internal Server Error' })
+    next(error)
   }
 }
 
@@ -87,7 +90,7 @@ export const revokeRefreshToken = async (request: Request, response: Response): 
 
 
 // POST/auth/revoke-all
-export const revokeAllTokens = async (request: Request, response: Response): Promise<void> => {
+export const revokeAllTokens = async (request: Request, response: Response, next: NextFunction): Promise<void> => {
   try {
     const userUuid = request.user?.uuid;
     if (!userUuid) {
@@ -110,10 +113,6 @@ export const revokeAllTokens = async (request: Request, response: Response): Pro
 
     response.status(200).json({ message: 'All tokens revoked successfully' })
   } catch(error: unknown) {
-    if(error instanceof Error) {
-      response.status(500).json({ error: error.message })
-      return
-    }
-    response.status(500).json({ error: 'Internal Server Error' })
+    next(error)
   }
 }

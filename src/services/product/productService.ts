@@ -2,20 +2,22 @@ import pool from '../../config/database/db'
 import { IProduct } from '../../interfaces/IProduct'
 import { RowDataPacket, ResultSetHeader } from 'mysql2'
 import { v7 as uuidv7 } from 'uuid'
+import { ValidationError } from '../../errors/AppError'
 
 
 // Get all Products
-export const getAllProductsService = async (search = ''): Promise<IProduct[]> => {
+export const getAllProductsService = async (search = '', limit = 100, offset = 0): Promise<IProduct[]> => {
   const normalizedSearch = search.trim()
   const [rows] = normalizedSearch
     ? await pool.execute<RowDataPacket[]>(
       `SELECT * FROM products
        WHERE LOWER(name) LIKE LOWER(?)
           OR LOWER(description) LIKE LOWER(?)
-          OR LOWER(slug) LIKE LOWER(?)`,
-      [`%${normalizedSearch}%`, `%${normalizedSearch}%`, `%${normalizedSearch}%`]
+          OR LOWER(slug) LIKE LOWER(?)
+       LIMIT ? OFFSET ?`,
+      [`%${normalizedSearch}%`, `%${normalizedSearch}%`, `%${normalizedSearch}%`, limit, offset]
     )
-    : await pool.execute<RowDataPacket[]>('SELECT * FROM products')
+    : await pool.execute<RowDataPacket[]>('SELECT * FROM products LIMIT ? OFFSET ?', [limit, offset])
 
   return rows as IProduct[]
 }
@@ -53,6 +55,15 @@ export const getProductBySlugService = async (slug: string): Promise<IProduct> =
 export const createProductService = async (
   data: Omit<IProduct, 'id' | 'uuid' | 'created_at' | 'updated_at'>
 ): Promise<Omit<IProduct, 'id' | 'created_at' | 'updated_at'>> => {
+  // Category must exist before insert (P2-02A): a dangling FK would
+  // otherwise surface as an opaque 500 instead of a safe client error.
+  const [categories] = await pool.execute<RowDataPacket[]>(
+    'SELECT id FROM categories WHERE id = ?', [data.category_id]
+  )
+  if (categories.length === 0) {
+    throw new ValidationError([{ field: 'category_id', message: 'Category not found' }])
+  }
+
   const uuid = uuidv7()
   
   const [result] = await pool.execute<ResultSetHeader>(

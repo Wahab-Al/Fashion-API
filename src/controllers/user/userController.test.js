@@ -12,8 +12,11 @@ process.env.JWT_SECRET = 'test-jwt-secret-not-for-production'
 process.env.NODE_ENV = 'test'
 
 const { default: pool } = await import('../../config/database/db.ts')
-const { getUserByUuid, updateUser, updateMyProfile } = await import('./userController.ts')
+const { getUserByUuid, updateUser, updateMyProfile, getAllUsers } = await import('./userController.ts')
 const { updateUserService } = await import('../../services/user/userService.ts')
+const { adminMiddleware } = await import('../../middleware/admin/adminMiddleware.ts')
+const { updateUserSchema } = await import('../../validators/user.validator.ts')
+const { validate } = await import('../../middleware/validate/validateMiddleware.ts')
 
 const CUSTOMER = '11111111-1111-4111-8111-111111111111'
 const OTHER = '22222222-2222-4222-8222-222222222222'
@@ -42,6 +45,12 @@ pool.execute = async (sql, params = []) => {
     return [u ? [{ uuid: u.uuid }] : [], []]
   }
   if (s.startsWith('SELECT uuid, name, surname, email, role')) {
+    // Bounded list query (P2-04) carries LIMIT/OFFSET params.
+    if (s.includes('LIMIT ? OFFSET ?')) {
+      updateCalls.push({ sql: s, params: [...params] })
+      return [[...users.values()].map((u) => ({ ...u })), []]
+    }
+    if (!params[0]) return [[...users.values()].map((u) => ({ ...u })), []]
     const u = users.get(params[0])
     return [u ? [{ ...u }] : [], []]
   }
@@ -145,4 +154,81 @@ test('C-02: missing and malformed UUIDs get the identical 404', async () => {
     assert.equal(res.statusCode, 404)
     assert.deepEqual(res.body, { error: 'User not found' })
   }
+})
+
+test('A-02: getAllUsers responds {data} through the handler response parameter', async () => {
+  const res = fakeRes()
+  await getAllUsers(req(ADMIN), res)
+  assert.equal(res.statusCode, 200)
+  assert.equal(res.body.data.length, 3)
+  assert.ok(res.body.data.every((u) => !('password' in u)))
+})
+
+test('A-02: adminMiddleware rejects customers and admits DB-verified admins', async () => {
+  const asCustomer = fakeRes()
+  let nextCalled = false
+  await adminMiddleware(req(CUSTOMER), asCustomer, () => { nextCalled = true })
+  assert.equal(asCustomer.statusCode, 403)
+  assert.equal(nextCalled, false)
+
+  const asAdmin = fakeRes()
+  let adminNext = false
+  await adminMiddleware(req(ADMIN), asAdmin, () => { adminNext = true })
+  assert.equal(adminNext, true)
+  assert.equal(asAdmin.statusCode, null)
+
+  const anonymous = fakeRes()
+  let anonNext = false
+  await adminMiddleware(req(undefined), anonymous, () => { anonNext = true })
+  assert.equal(anonymous.statusCode, 401)
+  assert.equal(anonNext, false)
+})
+
+test('P2-02: updateUserSchema validates types, email format and DB lengths', () => {
+  const fields = (body) => {
+    const r = updateUserSchema.safeParse(body)
+    return r.success ? [] : r.error.issues.map((i) => i.path.join('.'))
+  }
+  assert.deepEqual(fields({}), [])
+  assert.deepEqual(fields({ name: 'Ann', surname: 'Lee', email: 'ann@example.test' }), [])
+  assert.equal(fields({ name: 'A' }).includes('name'), true)
+  assert.equal(fields({ name: 'x'.repeat(101) }).includes('name'), true)
+  assert.equal(fields({ name: 42 }).includes('name'), true)
+  assert.equal(fields({ surname: 'y'.repeat(101) }).includes('surname'), true)
+  assert.equal(fields({ email: 'not-an-email' }).includes('email'), true)
+  assert.equal(fields({ email: `${'a'.repeat(145)}@example.test` }).includes('email'), true)
+  // role/password are not schema fields: stripped by validation (see below).
+  const stripped = updateUserSchema.safeParse({ name: 'Ann', role: 'admin', password: 'hunter2!' })
+  assert.equal(stripped.success, true)
+  assert.equal(stripped.data.role, undefined)
+  assert.equal(stripped.data.password, undefined)
+})
+
+test('P2-02: validate middleware strips role/password before the controller sees the body', () => {
+  const request = { body: { name: 'Ann', role: 'admin', password: 'hunter2!' } }
+  let nextArg = 'not-called'
+  validate(updateUserSchema)(request, {}, (err) => { nextArg = err })
+  assert.equal(nextArg, undefined)
+  assert.equal(request.body.role, undefined)
+  assert.equal(request.body.password, undefined)
+})
+
+test('P2-02: password updates are explicitly rejected on both self-service paths', async () => {
+  const mine = fakeRes()
+  await updateMyProfile(req(CUSTOMER, { body: { password: 'new-secret-1' } }), mine, () => {})
+  assert.equal(mine.statusCode, 403)
+  assert.match(mine.body.error, /password/i)
+  assert.equal(updateCalls.length, 0)
+
+  const byId = fakeRes()
+  await updateUser(req(CUSTOMER, { params: { uuid: CUSTOMER }, body: { password: 'new-secret-1' } }), byId, () => {})
+  assert.equal(byId.statusCode, 403)
+  assert.equal(updateCalls.length, 0)
+})
+test('P2-04: getAllUsers applies bounded pagination', async () => {
+  const res = fakeRes()
+  await getAllUsers({ user: { uuid: ADMIN }, query: { limit: '2', offset: '1' } }, res, () => {})
+  assert.equal(res.statusCode, 200)
+  const listCall = updateCalls.find((c) => c.sql.includes('LIMIT ? OFFSET ?'))
+  assert.deepEqual(listCall.params, [2, 1])
 })

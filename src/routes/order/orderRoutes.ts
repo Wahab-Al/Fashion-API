@@ -3,6 +3,7 @@ import { getUserOrders, getOrderByUuid, createOrder, updateOrderStatus, deleteOr
 import { authMiddleware } from '../../middleware/authMiddleware'
 import { adminMiddleware } from '../../middleware/admin/adminMiddleware'
 import { getOrderLinesByOrder } from '../../controllers/orderLine/orderLineController'
+import { validateUuidParam } from '../../middleware/validate/validateMiddleware'
 
 
 
@@ -14,8 +15,8 @@ router.get('/', authMiddleware, getUserOrders)
 router.get('/:uuid', authMiddleware, getOrderByUuid)
 router.get('/:uuid/lines', authMiddleware, getOrderLinesByOrder)
 router.post('/', authMiddleware, createOrder)
-router.patch('/:uuid/status', authMiddleware, adminMiddleware, updateOrderStatus)
-router.delete('/:uuid', authMiddleware, adminMiddleware, deleteOrder)
+router.patch('/:uuid/status', authMiddleware, adminMiddleware, validateUuidParam(), updateOrderStatus)
+router.delete('/:uuid', authMiddleware, adminMiddleware, validateUuidParam(), deleteOrder)
 
 //#endregion
 export default router

@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: npm ci
+      - name: TypeScript build
+        run: npm run build
+      - name: Unit/integration tests (safe subset, no live database)
+        # NOTE: src/services/authentication/authService.test.ts is a
+        # live-database test and is intentionally excluded here until a
+        # disposable test database is provisioned in CI.
+        run: |
+          node --import tsx --test --experimental-test-coverage \
+            src/config/security/proxy.config.test.js \
+            src/errors/errorHandler.test.js \
+            src/controllers/product/productController.test.js \
+            src/controllers/category/categorieController.test.js \
+            src/controllers/address/addressController.test.js \
+            src/services/order/orderService.test.js \
+            src/services/token/tokenService.test.js \
+            src/services/address/addressService.test.js \
+            src/controllers/user/userController.test.js \
+            src/controllers/cart/cartController.test.js \
+            src/config/jwt/cookie.config.test.ts \
+            src/services/order/orderInput.test.ts \
+            src/services/payment/paymentStatusServer.test.js \
+            src/services/payment/paymentGatewayClient.test.js \
+            src/serverStartup.test.js \
+            src/middleware/authMiddleware.test.js \
+            src/services/authentication/authService.unit.test.js \
+            src/config/config.test.js \
+            src/migrations/migrations.test.js

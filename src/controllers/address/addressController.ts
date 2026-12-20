@@ -1,16 +1,16 @@
-import { Request, Response } from "express";
+import { NextFunction, Request, Response } from "express";
 import { getUserAddressesService, createAddressService, updateAddressService, deleteAddressService } from "../../services/address/addressService";
 
 
 
 // GET /api/addresses
-export const getUserAddresses = async (request: Request, response: Response) 
+export const getUserAddresses = async (request: Request, response: Response, next: NextFunction)
 : Promise<void> => {
   try {
     const addresses = await getUserAddressesService(request.user!.uuid)
     response.status(200).json({ data: addresses })
   } catch (error: any) {
-    response.status(500).json({ error: "Internal server error while fetching addresses" })
+    next(error)
   }
 }
 
@@ -18,21 +18,21 @@ export const getUserAddresses = async (request: Request, response: Response)
 
 
 // POST /api/addresses
-export const createAddress = async (request: Request, response: Response) 
+export const createAddress = async (request: Request, response: Response, next: NextFunction)
 : Promise<void> => {
   try {
     const address = await createAddressService(request.user!.uuid, request.body)
     response.status(201).json({ message: 'Address created successfully', data: address })
   } catch (error: any) {
-    response.status(500).json({ error: error.message })
+    next(error)
   }
-} 
+}
 
 
 
 
 // PATCH /api/addresses/:uuid
-export const updateAddress = async (request: Request, response: Response) 
+export const updateAddress = async (request: Request, response: Response, next: NextFunction)
 : Promise<void> => {
   try {
     const addressUuid = String(request.params.uuid)
@@ -47,15 +47,15 @@ export const updateAddress = async (request: Request, response: Response)
     await updateAddressService(addressUuid, request.body)
     response.status(200).json({ message: 'Address updated successfully' })
   } catch (error: any) {
-    response.status(500).json({ error: error.message })
+    next(error)
   }
-} 
+}
 
 
 
 
 // DELETE /api/addresses/:uuid
-export const deleteAddress = async (request: Request, response: Response)
+export const deleteAddress = async (request: Request, response: Response, next: NextFunction)
 : Promise<void> => {
   try {
     const addressUuid = String(request.params.uuid)
@@ -70,6 +70,6 @@ export const deleteAddress = async (request: Request, response: Response)
     await deleteAddressService(addressUuid)
     response.status(200).json({ message: 'Address deleted successfully' })
   } catch (error: any) {
-    response.status(500).json({ error: error.message })
+    next(error)
   }
 }

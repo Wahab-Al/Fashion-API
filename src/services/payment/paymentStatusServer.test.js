@@ -55,3 +55,21 @@ test('Gateway callback protobuf client interoperates with the API gRPC service',
   const result = await new Promise((resolve, reject) => client.reportPaymentEvent(event, metadata, (error, value) => error ? reject(error) : resolve(value)))
   assert.equal(result.accepted, true)
 })
+
+test('callback hardening helpers: separate key, bind address, client-cert flag', async () => {
+  const { resolveCallbackApiKey, resolveCallbackBindAddress, parseRequireClientCert } =
+    await import('./paymentStatusServer.ts')
+  const K1 = 'a'.repeat(40)
+  const K2 = 'b'.repeat(40)
+  // Direction-separated key wins; shared key is the fallback.
+  assert.equal(resolveCallbackApiKey({ PAYMENT_GRPC_API_KEY: K1, PAYMENT_CALLBACK_API_KEY: K2 }), K2)
+  assert.equal(resolveCallbackApiKey({ PAYMENT_GRPC_API_KEY: K1 }), K1)
+  assert.equal(resolveCallbackApiKey({}), undefined)
+  // Bind defaults preserve private-network reachability; explicit values validated.
+  assert.equal(resolveCallbackBindAddress({}), '0.0.0.0')
+  assert.equal(resolveCallbackBindAddress({ PAYMENT_STATUS_GRPC_BIND_ADDRESS: '127.0.0.1' }), '127.0.0.1')
+  assert.throws(() => resolveCallbackBindAddress({ PAYMENT_STATUS_GRPC_BIND_ADDRESS: 'bad addr' }), /BID|BIND|Bind|bind/)
+  assert.equal(parseRequireClientCert({ PAYMENT_STATUS_GRPC_REQUIRE_CLIENT_CERT: 'true' }), true)
+  assert.equal(parseRequireClientCert({ PAYMENT_STATUS_GRPC_REQUIRE_CLIENT_CERT: 'false' }), false)
+  assert.equal(parseRequireClientCert({}), false)
+})

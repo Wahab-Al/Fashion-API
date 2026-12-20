@@ -1,11 +1,11 @@
-import { Request, Response } from 'express'
+import { NextFunction, Request, Response } from 'express'
 import { getOrderLinesByOrderUuidService } from '../../services/orderLine/orderLineService'
 
 
 
 
 // GET /api/order-ine
-export const getOrderLinesByOrder = async (request: Request, response: Response): Promise<void> => {
+export const getOrderLinesByOrder = async (request: Request, response: Response, next: NextFunction): Promise<void> => {
   try {
     const orderUuid = String(request.params.uuid)
     const userUuid = request.user!.uuid
@@ -14,6 +14,6 @@ export const getOrderLinesByOrder = async (request: Request, response: Response)
     
     response.status(200).json({ data: orderLines })
   } catch (error: any) {
-    response.status(500).json({ error: error.message })
+    next(error)
   }
 }
