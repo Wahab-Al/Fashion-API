@@ -34,10 +34,14 @@ Use `.env.example` as the variable reference, create a local ignored `.env`, con
 
 ```bash
 npm install
+npm run test:db:up
 npm run build
 npm test
+npm run test:db:down
 npm run dev
 ```
+
+`authService.test.ts` is a live MySQL integration test. It explicitly targets the dedicated disposable test database `fashion_api_test` with the dedicated user `fashion_api_test` (`127.0.0.1:3307`, password `fashion_api_test_password`); it refuses to run if configured for any other database or user, verifies the active connection before applying the real project migrations, and never reuses the `.env` database settings. Start the database with `npm run test:db:up` (Docker Compose, ephemeral storage; see `docker-compose.test.yml`) and stop it with `npm run test:db:down`. Override the host/port with `TEST_DB_HOST` and `TEST_DB_PORT`, or the test-only password with `TEST_DB_PASSWORD`, if needed.
 
 Payment gRPC settings:
 
@@ -47,6 +51,19 @@ Payment gRPC settings:
 - Local TLS may be explicitly disabled only for local development. Never place the shared key in the React app or logs.
 
 The existing HTTP API continues to be the public ingress. The callback gRPC port must not be exposed as a public browser endpoint.
+
+## Logging and monitoring
+
+The backend writes structured JSON logs to stdout (collected by Railway). Logging is configured centrally in `src/config/logger.ts` using Pino, with HTTP request logging from `pino-http` in `src/middleware/httpLogger.ts`.
+
+- `LOG_LEVEL` controls verbosity (`fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`). Defaults: production `info`, development `debug`, test `silent`. Invalid values fail startup clearly without echoing the value.
+- Every HTTP request has a request ID (`req.id`, `req.log` child bindings, `requestId` log field, and the `X-Request-Id` response header). A valid incoming `X-Request-Id` is reused; otherwise a UUID is generated.
+- Each request produces one completion log with method, sanitized path/route (no query string), status code, response time, and level: 4xx at `warn`, 5xx at `error`, slow requests (`SLOW_REQUEST_THRESHOLD_MS`, default 1000 ms) at `warn` with `slow: true`.
+- Authentication failures (401) are logged without credentials; payment/gRPC callback failures are logged without API keys or payment secrets.
+- Structured redaction protects passwords, tokens, authorization/cookie headers, payment fields, application secrets, and personal information in logger output, child bindings, and manually constructed log objects. Request/response bodies, headers, and query strings are never logged.
+- Startup, database connection, migration, payment callback, and graceful shutdown events are emitted as structured logs.
+
+This is structured logging only — it is not a full metrics/tracing platform. Railway log search/alerting can identify 4xx/5xx responses, slow requests, and failure events (for example `event: "http_server_error"`, `event: "payment_intent_failed"`, `event: "payment_callback_auth_failed"`); adding metrics, tracing, or external monitoring services is intentionally out of scope.
 
 ## Production and Railway coordination
 

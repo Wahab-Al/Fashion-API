@@ -3,7 +3,7 @@ import dotenv from 'dotenv'
 import { logger } from '../logger'
 
 
-dotenv.config()
+dotenv.config({ quiet: true })
 
 const requiredDatabaseSettings = ['DB_HOST', 'DB_NAME', 'DB_USER', 'DB_PASSWORD'] as const
 const missingDatabaseSettings = requiredDatabaseSettings.filter(
@@ -63,11 +63,10 @@ const pool = mysql.createPool(buildPoolConfig())
 export const testConnection = async() : Promise<void> => {
   try {
     const connection = await pool.getConnection()
-    logger.info('Database connected successfully..')
+    logger.info({ event: 'database_connected' }, 'Database connected successfully')
     connection.release()
   }catch(error){
-    const err = error as { code?: unknown; message?: unknown }
-    logger.error('Database connection failed', { code: String(err?.code ?? 'unknown'), message: String(err?.message ?? 'unknown error') })
+    logger.error({ event: 'database_connection_failed', err: error }, 'Database connection failed')
     process.exit(1)
   }
 }

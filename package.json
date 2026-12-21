@@ -26,10 +26,13 @@
                     },
     "scripts":  {
                     "dev":  "nodemon --exec tsx src/server.ts",
-                    "build":  "tsc && node build-runtime.mjs",
+                    "build":  "node build-runtime.mjs --clean && tsc && node build-runtime.mjs",
                     "start":  "node dist/server.js",
                     "seed:products":  "tsx src/scripts/seedProducts.ts",
-                    "test":  "node --import tsx --test src/config/jwt/cookie.config.test.ts src/services/authentication/authService.test.ts src/services/order/orderInput.test.ts src/services/payment/paymentStatusServer.test.js src/services/payment/paymentGatewayClient.test.js src/serverStartup.test.js src/controllers/user/userController.test.js src/controllers/cart/cartController.test.js src/services/token/tokenService.test.js src/services/address/addressService.test.js src/services/order/orderService.test.js src/errors/errorHandler.test.js src/controllers/product/productController.test.js src/controllers/category/categorieController.test.js src/controllers/address/addressController.test.js src/config/security/proxy.config.test.js src/middleware/authMiddleware.test.js src/services/authentication/authService.unit.test.js src/config/config.test.js src/migrations/migrations.test.js"
+                    "test":  "node --import tsx --test",
+                    "test:coverage":  "node --import tsx --test --experimental-test-coverage",
+                    "test:db:up":  "docker compose -f docker-compose.test.yml up -d --wait",
+                    "test:db:down":  "docker compose -f docker-compose.test.yml down --remove-orphans"
                 },
     "dependencies":  {
                          "argon2":  "^0.44.0",
@@ -43,6 +46,8 @@
                          "jsonwebtoken":  "^9.0.3",
                          "mysql2":  "^3.22.4",
                          "picocolors":  "^1.1.1",
+                         "pino":  "^10.4.0",
+                         "pino-http":  "^11.0.0",
                          "uuid":  "^14.0.0",
                          "xss-clean":  "^0.1.4",
                          "zod":  "^4.4.3",

@@ -7,37 +7,29 @@ on:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: test_root_password
+          MYSQL_DATABASE: fashion_api_test
+          MYSQL_USER: fashion_api_test
+          MYSQL_PASSWORD: fashion_api_test_password
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -u root -ptest_root_password"
+          --health-interval=3s
+          --health-timeout=3s
+          --health-retries=30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: npm
       - run: npm ci
       - name: TypeScript build
         run: npm run build
-      - name: Unit/integration tests (safe subset, no live database)
-        # NOTE: src/services/authentication/authService.test.ts is a
-        # live-database test and is intentionally excluded here until a
-        # disposable test database is provisioned in CI.
-        run: |
-          node --import tsx --test --experimental-test-coverage \
-            src/config/security/proxy.config.test.js \
-            src/errors/errorHandler.test.js \
-            src/controllers/product/productController.test.js \
-            src/controllers/category/categorieController.test.js \
-            src/controllers/address/addressController.test.js \
-            src/services/order/orderService.test.js \
-            src/services/token/tokenService.test.js \
-            src/services/address/addressService.test.js \
-            src/controllers/user/userController.test.js \
-            src/controllers/cart/cartController.test.js \
-            src/config/jwt/cookie.config.test.ts \
-            src/services/order/orderInput.test.ts \
-            src/services/payment/paymentStatusServer.test.js \
-            src/services/payment/paymentGatewayClient.test.js \
-            src/serverStartup.test.js \
-            src/middleware/authMiddleware.test.js \
-            src/services/authentication/authService.unit.test.js \
-            src/config/config.test.js \
-            src/migrations/migrations.test.js
+      - name: Full test suite (with isolated MySQL integration database)
+        run: node --import tsx --test --experimental-test-coverage

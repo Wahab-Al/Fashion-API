@@ -4,6 +4,7 @@ import { runMigrations } from './migrations/index'
 import { closePaymentGatewayClient } from './services/payment/paymentGatewayClient'
 import { startApiServers } from './serverStartup'
 import { validateEnvironment } from './config/env'
+import { logger } from './config/logger'
 
 const start = async (): Promise<void> => {
   const { port: PORT } = validateEnvironment()
@@ -27,7 +28,7 @@ const start = async (): Promise<void> => {
 }
 
 start().catch((error: unknown) => {
-  console.error('Fashion-API startup failed:', error instanceof Error ? error.message : 'unknown error')
+  logger.fatal({ event: 'application_startup_failed', err: error }, 'Fashion-API startup failed')
   process.exitCode = 1
 })
 
