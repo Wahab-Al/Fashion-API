@@ -11,6 +11,7 @@
 [![Zod](https://img.shields.io/badge/Zod-3E67B1?style=for-the-badge)](https://zod.dev/)
 [![Helmet](https://img.shields.io/badge/Helmet-43853D?style=for-the-badge)](https://helmetjs.github.io/)
 [![Docker Compose](https://img.shields.io/badge/Docker_Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://docs.docker.com/compose/)
+[![Deployed on Railway](https://img.shields.io/badge/Hosted%20on-Railway-0B0D0E?logo=railway&logoColor=white)](https://railway.app/)
 
 Fashion's application backend. It owns authentication, products, authoritative order pricing, inventory checks, orders, and payment status. The React storefront uses this REST API; Stripe credentials and PaymentIntent creation live only in Fashion-Payment-Gateway.
 
@@ -23,12 +24,6 @@ Both backend services are deployed on Railway.
 | Fashion-API | Railway | Node.js, Express, TypeScript |
 | Fashion-Payment-Gateway | Railway | Node.js, HTTP, gRPC |
 | Database | Railway | MySQL |
-
-### Fashion-API
-[![Fashion API](https://img.shields.io/website?url=https%3A%2F%2Ffashion-api-production-422f8111.up.railway.app%2Fhealth&label=Fashion-API)](https://fashion-api-production-422f8111.up.railway.app/health)
-
-### Hosting
-[![Deployed on Railway](https://img.shields.io/badge/Hosted%20on-Railway-0B0D0E?logo=railway&logoColor=white)](https://railway.app/)
 
 ## Payment architecture
 
