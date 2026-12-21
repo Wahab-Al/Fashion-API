@@ -14,6 +14,22 @@
 
 Fashion's application backend. It owns authentication, products, authoritative order pricing, inventory checks, orders, and payment status. The React storefront uses this REST API; Stripe credentials and PaymentIntent creation live only in Fashion-Payment-Gateway.
 
+## Deployment Architecture
+
+Both backend services are deployed on Railway.
+
+| Service | Platform | Technology |
+|---|---|---|
+| Fashion-API | Railway | Node.js, Express, TypeScript |
+| Fashion-Payment-Gateway | Railway | Node.js, HTTP, gRPC |
+| Database | Railway | MySQL |
+
+### Fashion-API
+[![Fashion API](https://img.shields.io/website?url=https%3A%2F%2Ffashion-api-production-422f8111.up.railway.app%2Fhealth&label=Fashion-API)](https://fashion-api-production-422f8111.up.railway.app/health)
+
+### Hosting
+[![Deployed on Railway](https://img.shields.io/badge/Hosted%20on-Railway-0B0D0E?logo=railway&logoColor=white)](https://railway.app/)
+
 ## Payment architecture
 
 ```text
