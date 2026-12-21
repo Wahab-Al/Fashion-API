@@ -16,6 +16,7 @@ import pool from './config/database/db'
 import { CorsOriginForbiddenError } from './errors/AppError'
 import { notFoundHandler } from './middleware/error/notFoundHandler'
 import { errorHandler } from './middleware/error/errorHandler'
+import { httpLogger } from './middleware/httpLogger'
 
 export type PaymentCallbackStatus = 'starting' | 'available' | 'unavailable'
 
@@ -24,6 +25,12 @@ const app = express()
 // req.ip (rate limiting in applySecurityMiddleware below). Throws at
 // startup when production configuration is missing/invalid (P2-03).
 app.set('trust proxy', parseTrustProxyHops())
+// Structured HTTP logging runs before all routes/security middleware so
+// health checks, CORS rejections, rate-limit responses, auth failures,
+// body-parser errors, and centralized errors all get a correlation ID and
+// exactly one completion log. It does not alter request parsing or headers
+// other than adding the X-Request-Id correlation response header.
+app.use(httpLogger)
 let paymentCallbackStatus: PaymentCallbackStatus = 'starting'
 
 export const setPaymentCallbackStatus = (status: PaymentCallbackStatus): void => {

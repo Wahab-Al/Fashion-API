@@ -3,6 +3,7 @@ import { v7 as uuidv7 } from 'uuid'
 import pool from '../config/database/db'
 import { runMigrations } from '../migrations/index'
 import products from '../data/seedProducts'
+import { logger } from '../config/logger'
 
 const DEMO_STOCK = 10
 
@@ -74,7 +75,7 @@ const seedProducts = async (): Promise<void> => {
     }
 
     await connection.commit()
-    console.log(`Product seed complete: ${inserted} inserted, ${updated} updated.`)
+    logger.info({ event: 'products_seeded', inserted, updated }, 'Product seed complete')
   } catch (error) {
     await connection.rollback()
     throw error
@@ -85,7 +86,7 @@ const seedProducts = async (): Promise<void> => {
 
 seedProducts()
   .catch((error: unknown) => {
-    console.error('Product seed failed:', error)
+    logger.error({ event: 'products_seed_failed', err: error }, 'Product seed failed')
     process.exitCode = 1
   })
   .finally(async () => {

@@ -10,6 +10,8 @@ import {
 } from '../../services/order/orderService'
 import { OrderInputError, parseOrderItems } from '../../services/order/orderInput'
 import { createPaymentIntent, PaymentGatewayError } from '../../services/payment/paymentGatewayClient'
+import { sanitizeRequestPath } from '../../config/logger'
+import { getRequestLogger } from '../../middleware/httpLogger'
 
 export const getUserOrders = async (request: Request, response: Response, next: NextFunction): Promise<void> => {
   try {
@@ -164,6 +166,20 @@ export const createOrder = async (request: Request, response: Response, next: Ne
       return
     }
     if (error instanceof PaymentGatewayError) {
+      try {
+        getRequestLogger(request).error(
+          {
+            event: 'payment_intent_failed',
+            code: 'PAYMENT_PROVIDER_UNAVAILABLE',
+            paymentMayExist: error.paymentMayExist,
+            method: request.method?.toUpperCase(),
+            path: sanitizeRequestPath(request),
+          },
+          'Payment intent creation failed',
+        )
+      } catch {
+        // Logging failures must never affect the API response contract.
+      }
       response.status(503).json({ error: 'Payment service unavailable' })
       return
     }

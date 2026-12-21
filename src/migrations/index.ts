@@ -1,4 +1,5 @@
 ﻿import pool from '../config/database/db'
+import { logger } from '../config/logger'
 import { up as upUsers, down as downUsers } from './user/001_create_users_table'
 import { up as upCategories, down as downCategories } from './category/002_create_categories_table'
 import { up as upProducts, down as downProducts } from './product/003_create_products_table'
@@ -63,12 +64,12 @@ export const runMigrations = async (): Promise<void> => {
         await migration.up()
         await connection.execute('INSERT IGNORE INTO schema_migrations (name) VALUES (?)', [migration.name])
       }
-      console.log(`All UP migrations completed successfully.. `)
+      logger.info({ event: 'migrations_up_completed' }, 'All UP migrations completed successfully')
     } finally {
       await connection.execute('SELECT RELEASE_LOCK(?)', ['fashion_migrations']).catch(() => undefined)
     }
   } catch (error) {
-    console.error(`Migration UP failed ${error}`)
+    logger.error({ event: 'migrations_up_failed', err: error }, 'Migration UP failed')
     throw error
   } finally {
     connection.release()
@@ -94,9 +95,9 @@ export const runDownMigrations = async (): Promise<void> => {
     await downToken()
     await downCart()
     await downCartItem()
-    console.log('All DOWN migrations completed successfully.')
+    logger.info({ event: 'migrations_down_completed' }, 'All DOWN migrations completed successfully')
   } catch (error) {
-    console.error(`Migration Down failed ${error}`)
+    logger.error({ event: 'migrations_down_failed', err: error }, 'Migration DOWN failed')
     throw error
   }
 }

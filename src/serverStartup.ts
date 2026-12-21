@@ -1,8 +1,12 @@
 import type { Application } from 'express'
 import type { Server as HttpServer } from 'node:http'
 import type * as grpc from '@grpc/grpc-js'
-import pc from 'picocolors'
+import type { Logger } from 'pino'
 import type { PaymentCallbackStatus } from './app'
+import { logger as defaultLogger } from './config/logger'
+
+type StructuredStartupLogger = Pick<Logger, 'info' | 'warn' | 'error'>
+type LegacyStartupLogger = Pick<Console, 'log' | 'error'>
 
 interface StartupOptions {
   app: Application
@@ -12,7 +16,7 @@ interface StartupOptions {
   startPaymentStatusServer: () => Promise<grpc.Server>
   closePaymentGatewayClient: () => void
   setPaymentCallbackStatus: (status: PaymentCallbackStatus) => void
-  logger?: Pick<Console, 'log' | 'error'>
+  logger?: StructuredStartupLogger | LegacyStartupLogger
 }
 
 export interface RunningServers {
@@ -21,6 +25,10 @@ export interface RunningServers {
   paymentCallbackAvailable: boolean
   shutdown: () => void
 }
+
+const isStructuredLogger = (logger: StructuredStartupLogger | LegacyStartupLogger): logger is StructuredStartupLogger =>
+  typeof (logger as StructuredStartupLogger).info === 'function'
+  && typeof (logger as StructuredStartupLogger).warn === 'function'
 
 export const startApiServers = async (options: StartupOptions): Promise<RunningServers> => {
   const {
@@ -31,8 +39,9 @@ export const startApiServers = async (options: StartupOptions): Promise<RunningS
     startPaymentStatusServer,
     closePaymentGatewayClient,
     setPaymentCallbackStatus,
-    logger = console,
+    logger = defaultLogger,
   } = options
+  const structured = isStructuredLogger(logger)
 
   // Database availability and schema initialization remain hard startup requirements.
   await testConnection()
@@ -51,16 +60,46 @@ export const startApiServers = async (options: StartupOptions): Promise<RunningS
   } catch (error) {
     setPaymentCallbackStatus('unavailable')
     const detail = error instanceof Error ? error.message : 'unknown initialization error'
-    logger.error(`Payment status gRPC callback initialization failed; HTTP API remains available. Payment callbacks are unavailable: ${detail}`)
+    if (structured) {
+      logger.error(
+        {
+          event: 'payment_callback_startup_failed',
+          httpAvailable: true,
+          paymentCallbacksAvailable: false,
+          err: error,
+        },
+        'Payment status gRPC callback initialization failed; HTTP API remains available. Payment callbacks are unavailable',
+      )
+    } else {
+      logger.error(`Payment status gRPC callback initialization failed; HTTP API remains available. Payment callbacks are unavailable: ${detail}`)
+    }
   }
 
-  logger.log(pc.greenBright(`====== HTTP API on ${port}; payment callback gRPC ${paymentStatusServer ? 'ready' : 'unavailable'} ======`))
+  const paymentCallbackAvailable = Boolean(paymentStatusServer)
+  if (structured) {
+    logger.info(
+      { event: 'http_server_started', port, paymentCallbackAvailable },
+      'HTTP API started',
+    )
+  } else {
+    logger.log(`====== HTTP API on ${port}; payment callback gRPC ${paymentStatusServer ? 'ready' : 'unavailable'} ======`)
+  }
 
   let stopping = false
   const shutdown = (): void => {
     if (stopping) return
     stopping = true
+    if (structured) {
+      logger.info({ event: 'server_shutdown_started', paymentCallbackAvailable }, 'Server shutdown started')
+    } else {
+      logger.log('Server shutdown started')
+    }
     const timeout = setTimeout(() => {
+      if (structured) {
+        logger.warn({ event: 'server_shutdown_forced', paymentCallbackAvailable }, 'Server shutdown timed out; forcing close')
+      } else {
+        logger.log('Server shutdown timed out; forcing close')
+      }
       paymentStatusServer?.forceShutdown()
       httpServer.closeAllConnections?.()
     }, 10000)
@@ -70,6 +109,11 @@ export const startApiServers = async (options: StartupOptions): Promise<RunningS
       httpServer.close(() => {
         clearTimeout(timeout)
         closePaymentGatewayClient()
+        if (structured) {
+          logger.info({ event: 'server_shutdown_complete', paymentCallbackAvailable }, 'Server shutdown complete')
+        } else {
+          logger.log('Server shutdown complete')
+        }
       })
     }
 
@@ -77,5 +121,5 @@ export const startApiServers = async (options: StartupOptions): Promise<RunningS
     else closeHttpServer()
   }
 
-  return { httpServer, paymentStatusServer, paymentCallbackAvailable: Boolean(paymentStatusServer), shutdown }
+  return { httpServer, paymentStatusServer, paymentCallbackAvailable, shutdown }
 }

@@ -8,7 +8,8 @@ import {
 } from '../../services/order/orderService'
 import { PaymentGatewayError } from '../../services/payment/paymentGatewayClient'
 import { RefreshTokenReuseError } from '../../services/token/tokenService'
-import { logger } from '../../config/logger'
+import { sanitizeRequestPath } from '../../config/logger'
+import { getRequestLogger } from '../httpLogger'
 
 export interface ResolvedHttpError {
   status: number
@@ -101,10 +102,12 @@ export function resolveHttpError(error: unknown): ResolvedHttpError {
 /**
  * Centralized Express error handler (register LAST).
  * Preserves the legacy JSON shape `{ error }` (+`details` when present).
- * Server-side diagnostics are logged for 5xx only and never include
- * request bodies, headers, cookies, or credentials.
+ * Each handled exception is logged exactly once: unexpected server errors at
+ * error level (with internal diagnostics in server logs only), expected
+ * operational client errors at warn level. Request bodies, headers, cookies,
+ * credentials, and response bodies are never logged here.
  */
-export const errorHandler = (error: unknown, _request: Request, response: Response, next: NextFunction): void => {
+export const errorHandler = (error: unknown, request: Request, response: Response, next: NextFunction): void => {
   if (response.headersSent) {
     next(error)
     return
@@ -112,14 +115,38 @@ export const errorHandler = (error: unknown, _request: Request, response: Respon
 
   const resolved = resolveHttpError(error)
 
-  if (resolved.status >= 500) {
-    const err = error instanceof Error ? error : undefined
-    logger.error('[api-error]', {
+  try {
+    const log = getRequestLogger(request)
+    const method = typeof request?.method === 'string' ? request.method.toUpperCase() : undefined
+    const path = sanitizeRequestPath(request ?? {})
+    const baseContext = {
+      ...(method !== undefined ? { method } : {}),
+      path,
+      statusCode: resolved.status,
       code: resolved.code,
-      status: resolved.status,
-      message: err?.message ?? 'unknown error',
-      stack: err?.stack,
-    })
+    }
+
+    if (resolved.status >= 500) {
+      log.error(
+        {
+          event: 'http_server_error',
+          ...baseContext,
+          err: error,
+        },
+        'Request failed with an unexpected server error',
+      )
+    } else {
+      log.warn(
+        {
+          event: resolved.status === 401 ? 'authentication_failure' : 'http_client_error',
+          ...baseContext,
+          message: resolved.message,
+        },
+        'Request completed with a client error',
+      )
+    }
+  } catch {
+    // Logging failures must never prevent the error response from being sent.
   }
 
   response.status(resolved.status).json({

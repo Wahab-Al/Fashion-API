@@ -3,6 +3,8 @@ import path from 'node:path'
 import * as grpc from '@grpc/grpc-js'
 import * as protoLoader from '@grpc/proto-loader'
 import crypto from 'node:crypto'
+import type { Logger } from 'pino'
+import { logger } from '../../config/logger'
 import { recordPaymentEvent, PaymentEventInputError, PaymentEventOrderMismatchError } from './paymentEventService'
 
 /**
@@ -48,20 +50,74 @@ const secureEqual = (value: unknown, key: string): boolean => {
   return actual.length === expected.length && crypto.timingSafeEqual(actual, expected)
 }
 
-export const createPaymentStatusService = (recordEvent = recordPaymentEvent, expectedApiKey = apiKey!) => ({
-  async ReportPaymentEvent(call: grpc.ServerUnaryCall<any, any>, callback: grpc.sendUnaryData<any>) {
-    const supplied = call.metadata.get('x-payment-api-key')[0]
-    if (!secureEqual(supplied, expectedApiKey)) { callback({ code: grpc.status.UNAUTHENTICATED, message: 'Invalid service credentials' }); return }
+export const createPaymentStatusService = (
+  recordEvent = recordPaymentEvent,
+  expectedApiKey = apiKey!,
+  log: Pick<Logger, 'info' | 'warn' | 'error'> = logger,
+) => {
+  const logSafely = (
+    level: 'info' | 'warn' | 'error',
+    payload: Record<string, unknown>,
+    message: string,
+  ): void => {
     try {
-      const result = await recordEvent(call.request)
-      callback(null, result)
-    } catch (error) {
-      if (error instanceof PaymentEventInputError) callback({ code: grpc.status.INVALID_ARGUMENT, message: 'Invalid payment event' })
-      else if (error instanceof PaymentEventOrderMismatchError) callback({ code: grpc.status.PERMISSION_DENIED, message: 'Payment event is not associated with the order' })
-      else callback({ code: grpc.status.INTERNAL, message: 'Payment event could not be recorded' })
+      log[level](payload, message)
+    } catch {
+      // Logging failures must never affect payment callbacks.
     }
-  },
-})
+  }
+
+  return {
+    async ReportPaymentEvent(call: grpc.ServerUnaryCall<any, any>, callback: grpc.sendUnaryData<any>) {
+      const supplied = call.metadata.get('x-payment-api-key')[0]
+      if (!secureEqual(supplied, expectedApiKey)) {
+        // Never log the supplied credential or shared key.
+        logSafely(
+          'warn',
+          { event: 'payment_callback_auth_failed', code: 'UNAUTHENTICATED' },
+          'Payment callback rejected: invalid service credentials',
+        )
+        callback({ code: grpc.status.UNAUTHENTICATED, message: 'Invalid service credentials' }); return
+      }
+      try {
+        const result = await recordEvent(call.request)
+        logSafely(
+          'info',
+          {
+            event: 'payment_callback_processed',
+            accepted: Boolean(result?.accepted),
+            duplicate: Boolean(result?.duplicate),
+          },
+          'Payment callback processed',
+        )
+        callback(null, result)
+      } catch (error) {
+        if (error instanceof PaymentEventInputError) {
+          logSafely(
+            'warn',
+            { event: 'payment_callback_invalid', code: 'INVALID_ARGUMENT' },
+            'Payment callback rejected: invalid payment event',
+          )
+          callback({ code: grpc.status.INVALID_ARGUMENT, message: 'Invalid payment event' })
+        } else if (error instanceof PaymentEventOrderMismatchError) {
+          logSafely(
+            'warn',
+            { event: 'payment_callback_order_mismatch', code: 'PERMISSION_DENIED' },
+            'Payment callback rejected: event is not associated with the order',
+          )
+          callback({ code: grpc.status.PERMISSION_DENIED, message: 'Payment event is not associated with the order' })
+        } else {
+          logSafely(
+            'error',
+            { event: 'payment_callback_failed', code: 'INTERNAL', err: error },
+            'Payment event could not be recorded',
+          )
+          callback({ code: grpc.status.INTERNAL, message: 'Payment event could not be recorded' })
+        }
+      }
+    },
+  }
+}
 
 const protoPath = path.resolve(process.cwd(), 'proto/payment.proto')
 const definition = protoLoader.loadSync(protoPath, { keepCase: false, longs: Number, enums: String, defaults: true })
