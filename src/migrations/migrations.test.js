@@ -48,7 +48,7 @@ test.beforeEach(() => {
   lockResult = 1
 })
 
-const MIGRATION_COUNT = 14
+const MIGRATION_COUNT = 15
 
 test('fresh database: all migrations run once and are recorded in the ledger', async () => {
   await runMigrations()
@@ -73,7 +73,7 @@ test('pre-seeded ledger (existing deployment) skips already-applied migrations',
     '007_create_token_table', '008_create_carts_table', '009_create_cart_items_table',
     '010_add_payment_intent_to_orders', '011_add_payment_status_events',
     '012_create_order_idempotency_keys', '013_add_idempotency_resume_lease',
-    '014_add_performance_indexes',
+    '014_add_performance_indexes', '015_update_product_image_references_to_webp',
   ]) recorded.add(name)
   await runMigrations()
   assert.ok(!executedSql.some((s) => s.includes('CREATE TABLE IF NOT EXISTS users')))

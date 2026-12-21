@@ -14,6 +14,7 @@ import { up as upPaymentStatusEvents } from './order/011_add_payment_status_even
 import { up as upOrderIdempotencyKeys, down as downOrderIdempotencyKeys } from './order/012_create_order_idempotency_keys'
 import { up as upIdempotencyResumeLease, down as downIdempotencyResumeLease } from './order/013_add_idempotency_resume_lease'
 import { up as upPerformanceIndexes, down as downPerformanceIndexes } from './product/014_add_performance_indexes'
+import { up as upProductImageReferencesToWebp } from './product/015_update_product_image_references_to_webp'
 
 const MIGRATIONS: Array<{ name: string; up: () => Promise<void> }> = [
   { name: '001_create_users_table', up: upUsers },
@@ -30,6 +31,7 @@ const MIGRATIONS: Array<{ name: string; up: () => Promise<void> }> = [
   { name: '012_create_order_idempotency_keys', up: upOrderIdempotencyKeys },
   { name: '013_add_idempotency_resume_lease', up: upIdempotencyResumeLease },
   { name: '014_add_performance_indexes', up: upPerformanceIndexes },
+  { name: '015_update_product_image_references_to_webp', up: upProductImageReferencesToWebp },
 ]
 
 const LEDGER_DDL = `
