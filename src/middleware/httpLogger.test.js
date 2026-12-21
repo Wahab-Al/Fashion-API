@@ -5,6 +5,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import express from 'express'
 
+// Test-only environment setup (never uses local .env or production credentials).
+// errorHandler transitively imports services that initialize the MySQL pool,
+// so these must be set before the dynamic imports below.
+process.env.DB_HOST = '127.0.0.1'
+process.env.DB_NAME = 'fashion_test'
+process.env.DB_USER = 'fashion_test'
+process.env.DB_PASSWORD = 'not-a-real-password'
+process.env.JWT_SECRET = 'test-jwt-secret-not-for-production'
 process.env.NODE_ENV = 'test'
 process.env.LOG_LEVEL = 'silent'
 
